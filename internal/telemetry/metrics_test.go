@@ -44,6 +44,7 @@ func TestPipelineMetricsAreRegistered(t *testing.T) {
 		"fleet_positions_written_total 0",
 		"fleet_batch_write_errors_total 0",
 		"fleet_batch_write_duration_seconds_count 1",
+		`fleet_freshness_seconds_bucket{le="2"} 0`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("scrape missing %q", want)

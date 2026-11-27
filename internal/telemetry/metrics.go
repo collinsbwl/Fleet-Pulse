@@ -26,10 +26,10 @@ func NewRegistry() *prometheus.Registry {
 	return reg
 }
 
-// MetricsHandler serves reg in the Prometheus text format. Mount it at
-// GET /metrics.
+// MetricsHandler serves reg at GET /metrics. It speaks OpenMetrics when the
+// scraper asks for it, because exemplars are only carried in that format.
 func MetricsHandler(reg *prometheus.Registry) http.Handler {
-	return promhttp.HandlerFor(reg, promhttp.HandlerOpts{})
+	return promhttp.HandlerFor(reg, promhttp.HandlerOpts{EnableOpenMetrics: true})
 }
 
 // Pipeline holds the server's consume → write metrics. Build it with
@@ -40,7 +40,16 @@ type Pipeline struct {
 	Written       prometheus.Counter   // positions stored in Postgres
 	WriteDuration prometheus.Histogram // time taken by each successful batch write
 	WriteErrors   prometheus.Counter   // failed write attempts, including ones later retried
+
+	// Freshness is the freshness SLI: for every stored position, the time from
+	// its event time until it is ready to push to browsers.
+	Freshness prometheus.Histogram
 }
+
+// FreshnessBuckets surround the 2 s freshness target, with 2 s itself a bucket
+// edge so the SLI's good/total ratio needs no interpolation. 10 s catches
+// outages.
+var FreshnessBuckets = []float64{0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10}
 
 // NewPipeline creates the pipeline metrics and registers them on reg. Pass a nil
 // reg to get working metrics that are reported nowhere (useful in tests).
@@ -68,9 +77,14 @@ func NewPipeline(reg prometheus.Registerer) *Pipeline {
 			Name: "fleet_batch_write_errors_total",
 			Help: "Failed batch write attempts, including ones that later succeeded.",
 		}),
+		Freshness: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "fleet_freshness_seconds",
+			Help:    "Time from a position's event time until it is saved and ready to push to browsers.",
+			Buckets: FreshnessBuckets,
+		}),
 	}
 	if reg != nil {
-		reg.MustRegister(m.Consumed, m.Dropped, m.Written, m.WriteDuration, m.WriteErrors)
+		reg.MustRegister(m.Consumed, m.Dropped, m.Written, m.WriteDuration, m.WriteErrors, m.Freshness)
 	}
 	return m
 }
@@ -105,6 +119,44 @@ func RegisterProducer(reg prometheus.Registerer, sent, failed func() uint64) {
 			Help: "Records Redpanda did not accept.",
 		}, func() float64 { return float64(failed()) }),
 	)
+}
+
+// HTTP holds the availability SLI metrics. Build it with NewHTTP.
+type HTTP struct {
+	Requests *prometheus.CounterVec // by route pattern and status code
+	Upgrades *prometheus.CounterVec // WebSocket upgrade attempts by result
+}
+
+// WebSocket upgrade results, the values of the result label on
+// fleet_ws_upgrades_total.
+const (
+	UpgradeAccepted = "accepted" // handshake done, client registered
+	UpgradeRejected = "rejected" // handshake refused (bad origin, not a WebSocket request)
+	UpgradeClosed   = "closed"   // handshake done but the hub was shutting down
+)
+
+// NewHTTP creates the HTTP metrics and registers them on reg. Pass a nil reg to
+// get working metrics that are reported nowhere.
+func NewHTTP(reg prometheus.Registerer) *HTTP {
+	m := &HTTP{
+		Requests: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "fleet_http_requests_total",
+			Help: "HTTP requests served, by route pattern and status code.",
+		}, []string{"route", "code"}),
+		Upgrades: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "fleet_ws_upgrades_total",
+			Help: "WebSocket upgrade attempts, by result.",
+		}, []string{"result"}),
+	}
+	// Start every upgrade result at zero, so a rate() over it exists before the
+	// first failure.
+	for _, r := range []string{UpgradeAccepted, UpgradeRejected, UpgradeClosed} {
+		m.Upgrades.WithLabelValues(r)
+	}
+	if reg != nil {
+		reg.MustRegister(m.Requests, m.Upgrades)
+	}
+	return m
 }
 
 // LagFunc returns the consumer group's lag per partition: the records written to

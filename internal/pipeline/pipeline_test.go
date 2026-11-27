@@ -713,3 +713,44 @@ func histogramCount(t *testing.T, m *telemetry.Pipeline) uint64 {
 	}
 	return d.GetHistogram().GetSampleCount()
 }
+
+func TestObservesFreshnessForEveryWrittenPosition(t *testing.T) {
+	now := time.Now()
+	stamp := func(id string, age time.Duration) *kgo.Record {
+		b, err := proto.Marshal(&fleetpulsev1.Position{VehicleId: id, EventTime: timestamppb.New(now.Add(-age))})
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		return &kgo.Record{Key: []byte(id), Value: b}
+	}
+	src := &fakeSource{script: []pollResult{{recs: []*kgo.Record{
+		stamp("v-1", 100*time.Millisecond), stamp("v-2", 3*time.Second), stamp("v-3", time.Minute),
+	}}}}
+	m := telemetry.NewPipeline(nil)
+
+	run(t, src, newSink(), Options{Metrics: m, MaxBatch: 3, FlushEvery: time.Hour}, 1)
+
+	ch := make(chan prometheus.Metric, 1)
+	m.Freshness.Collect(ch)
+	var d dto.Metric
+	if err := (<-ch).Write(&d); err != nil {
+		t.Fatalf("reading histogram: %v", err)
+	}
+	h := d.GetHistogram()
+	if h.GetSampleCount() != 3 {
+		t.Fatalf("want 3 observations, got %d", h.GetSampleCount())
+	}
+	// Bucket counts are cumulative: one position within 2 s, two within 10 s.
+	for _, b := range h.GetBucket() {
+		switch b.GetUpperBound() {
+		case 2:
+			if b.GetCumulativeCount() != 1 {
+				t.Errorf("le=2: want 1, got %d", b.GetCumulativeCount())
+			}
+		case 10:
+			if b.GetCumulativeCount() != 2 {
+				t.Errorf("le=10: want 2, got %d", b.GetCumulativeCount())
+			}
+		}
+	}
+}

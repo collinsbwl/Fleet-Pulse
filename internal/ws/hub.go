@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/collinsbwl/Fleet-Pulse/internal/telemetry"
 )
 
 // Options tune the hub. Zero values take the defaults.
@@ -21,6 +23,10 @@ type Options struct {
 	SendBuffer   int           // messages queued per client before it counts as too slow (default 64)
 	WriteTimeout time.Duration // how long one write to a browser may take (default 5s)
 	PingInterval time.Duration // how often idle browsers are pinged; a dead one is dropped (default 30s)
+
+	// Metrics, if set, counts upgrade attempts by result. Without it the hub
+	// keeps unregistered metrics that nobody sees.
+	Metrics *telemetry.HTTP
 }
 
 func (o *Options) setDefaults() {
@@ -32,6 +38,9 @@ func (o *Options) setDefaults() {
 	}
 	if o.PingInterval <= 0 {
 		o.PingInterval = 30 * time.Second
+	}
+	if o.Metrics == nil {
+		o.Metrics = telemetry.NewHTTP(nil)
 	}
 }
 
@@ -176,6 +185,7 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// Accept has already answered the HTTP request with the reason.
 		h.log.Debug("websocket handshake refused", "error", err)
+		h.opts.Metrics.Upgrades.WithLabelValues(telemetry.UpgradeRejected).Inc()
 		return
 	}
 
@@ -183,9 +193,11 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request) {
 	h.handlers.Add(1)
 	defer h.handlers.Done()
 	if !h.Register(c) {
+		h.opts.Metrics.Upgrades.WithLabelValues(telemetry.UpgradeClosed).Inc()
 		_ = conn.Close(websocket.StatusGoingAway, "server shutting down")
 		return
 	}
+	h.opts.Metrics.Upgrades.WithLabelValues(telemetry.UpgradeAccepted).Inc()
 	h.log.Debug("websocket client connected", "clients", h.Clients())
 
 	h.run(r.Context(), conn, c)

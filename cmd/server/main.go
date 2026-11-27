@@ -87,14 +87,15 @@ func run() error {
 	mux := http.NewServeMux()
 	health.Register(mux)
 	reg := telemetry.NewRegistry()
+	httpMetrics := telemetry.NewHTTP(reg)
 	mux.Handle("GET /metrics", telemetry.MetricsHandler(reg))
 	httpapi.RegisterVehicles(mux, db, log)
-	hub := ws.NewHub(log, ws.Options{})
+	hub := ws.NewHub(log, ws.Options{Metrics: httpMetrics})
 	telemetry.RegisterHub(reg, hub.Clients, hub.Dropped)
 	telemetry.RegisterLag(reg, log, consumer.Lag)
 	mux.Handle("GET /ws", hub.Handler())
 	httpapi.RegisterStatic(mux, web.Files, cfg.MapboxToken)
-	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: httpapi.Instrument(mux, httpMetrics), ReadHeaderTimeout: 5 * time.Second}
 
 	httpErr := make(chan error, 1)
 	go func() {

@@ -198,7 +198,14 @@ func (p *Pipeline) flush(ctx context.Context, recs []*kgo.Record, positions []*f
 		err := p.sink.WriteBatch(writeCtx, positions)
 		cancelWrite()
 		if err == nil {
-			p.opts.Metrics.WriteDuration.Observe(time.Since(start).Seconds())
+			// Freshness is taken once the batch is saved and about to be pushed,
+			// whether or not a browser is connected, so the SLI has data at all
+			// times.
+			now := time.Now()
+			for _, pos := range positions {
+				p.opts.Metrics.Freshness.Observe(now.Sub(pos.GetEventTime().AsTime()).Seconds())
+			}
+			p.opts.Metrics.WriteDuration.Observe(now.Sub(start).Seconds())
 			p.opts.Metrics.Written.Add(float64(len(positions)))
 			p.stats.Written += uint64(len(positions))
 			p.stats.Batches++

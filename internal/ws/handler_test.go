@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/collinsbwl/Fleet-Pulse/internal/telemetry"
 )
 
 // serve starts a test server running the hub's handler.
@@ -225,5 +228,29 @@ func TestServeAfterCloseRefusesTheConnection(t *testing.T) {
 	}
 	if h.Clients() != 0 {
 		t.Errorf("want 0 clients, got %d", h.Clients())
+	}
+}
+
+func TestUpgradesAreCountedByResult(t *testing.T) {
+	m := telemetry.NewHTTP(nil)
+	h := newHub(Options{Metrics: m})
+	srv, url := serve(t, h)
+
+	dial(t, url)
+	waitFor(t, "the client to register", 2*time.Second, func() bool { return h.Clients() == 1 })
+	resp, err := http.Get(srv.URL) // plain HTTP, not an upgrade
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	resp.Body.Close()
+
+	for result, want := range map[string]float64{
+		telemetry.UpgradeAccepted: 1,
+		telemetry.UpgradeRejected: 1,
+		telemetry.UpgradeClosed:   0,
+	} {
+		if got := testutil.ToFloat64(m.Upgrades.WithLabelValues(result)); got != want {
+			t.Errorf("upgrades{result=%q} = %v, want %v", result, got, want)
+		}
 	}
 }

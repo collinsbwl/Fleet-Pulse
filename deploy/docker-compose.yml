@@ -78,6 +78,12 @@ services:
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
+    # Overriding the command drops the image's defaults, so the first two flags
+    # restate them. Exemplar storage lets freshness samples link to traces (T23).
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --enable-feature=exemplar-storage
     healthcheck:
       # The image is busybox-based, so wget is available.
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/ready || exit 1"]
