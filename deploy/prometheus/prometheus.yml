@@ -6,6 +6,17 @@ global:
   scrape_interval: 5s
   evaluation_interval: 5s
 
+# SLO recording rules and burn-rate alerts (T26, T27). Listed by name so the
+# promtool test files next to them are not loaded as rules.
+rule_files:
+  - /etc/prometheus/rules/slo.yml
+  - /etc/prometheus/rules/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
 scrape_configs:
   - job_name: server
     static_configs:

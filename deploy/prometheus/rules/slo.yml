@@ -1,0 +1,177 @@
+# SLO recording rules (T26). Each SLO gets its error ratio (bad events / all
+# events) over every window the burn-rate alerts and the SLO dashboard use, plus
+# its error budget as a constant, so alerts and panels never repeat the maths.
+#
+#   slo:sli_error:ratio_rate<window>{slo="..."}  share of bad events in the window
+#   slo:error_budget:ratio{slo="..."}            1 - target
+#
+# Freshness (target 99%, 7 days): a position is good if it was ready to push
+# within 2 s of its event. le="2.0", not "2": Prometheus 3 writes bucket edges
+# as floats.
+#
+# API availability (target 99.5%, 7 days): GET /vehicles answered without a
+# 5xx, and WebSocket upgrades accepted rather than closed because the server was
+# shutting down. Rejected handshakes (bad origin, not a WebSocket) and 4xx are the
+# client's fault and are left out. With no traffic in a window the ratio has no
+# value (not 0, not NaN), so nothing fires on an idle server.
+groups:
+  - name: slo-budgets
+    rules:
+      - record: slo:error_budget:ratio
+        expr: vector(0.01)
+        labels:
+          slo: freshness
+      - record: slo:error_budget:ratio
+        expr: vector(0.005)
+        labels:
+          slo: availability
+
+  - name: slo-freshness
+    rules:
+      - record: slo:sli_error:ratio_rate5m
+        expr: |
+          1 - (
+            sum(rate(fleet_freshness_seconds_bucket{le="2.0"}[5m]))
+            /
+            (sum(rate(fleet_freshness_seconds_count[5m])) > 0)
+          )
+        labels:
+          slo: freshness
+      - record: slo:sli_error:ratio_rate30m
+        expr: |
+          1 - (
+            sum(rate(fleet_freshness_seconds_bucket{le="2.0"}[30m]))
+            /
+            (sum(rate(fleet_freshness_seconds_count[30m])) > 0)
+          )
+        labels:
+          slo: freshness
+      - record: slo:sli_error:ratio_rate1h
+        expr: |
+          1 - (
+            sum(rate(fleet_freshness_seconds_bucket{le="2.0"}[1h]))
+            /
+            (sum(rate(fleet_freshness_seconds_count[1h])) > 0)
+          )
+        labels:
+          slo: freshness
+      - record: slo:sli_error:ratio_rate6h
+        expr: |
+          1 - (
+            sum(rate(fleet_freshness_seconds_bucket{le="2.0"}[6h]))
+            /
+            (sum(rate(fleet_freshness_seconds_count[6h])) > 0)
+          )
+        labels:
+          slo: freshness
+      - record: slo:sli_error:ratio_rate3d
+        expr: |
+          1 - (
+            sum(rate(fleet_freshness_seconds_bucket{le="2.0"}[3d]))
+            /
+            (sum(rate(fleet_freshness_seconds_count[3d])) > 0)
+          )
+        labels:
+          slo: freshness
+      - record: slo:sli_error:ratio_rate7d
+        expr: |
+          1 - (
+            sum(rate(fleet_freshness_seconds_bucket{le="2.0"}[7d]))
+            /
+            (sum(rate(fleet_freshness_seconds_count[7d])) > 0)
+          )
+        labels:
+          slo: freshness
+
+  - name: slo-availability
+    rules:
+      - record: slo:sli_error:ratio_rate5m
+        expr: |
+          (
+              (sum(rate(fleet_http_requests_total{route="GET /vehicles", code=~"5.."}[5m])) or vector(0))
+            + (sum(rate(fleet_ws_upgrades_total{result="closed"}[5m])) or vector(0))
+          )
+          /
+          (
+            (
+                (sum(rate(fleet_http_requests_total{route="GET /vehicles"}[5m])) or vector(0))
+              + (sum(rate(fleet_ws_upgrades_total{result=~"accepted|closed"}[5m])) or vector(0))
+            ) > 0
+          )
+        labels:
+          slo: availability
+      - record: slo:sli_error:ratio_rate30m
+        expr: |
+          (
+              (sum(rate(fleet_http_requests_total{route="GET /vehicles", code=~"5.."}[30m])) or vector(0))
+            + (sum(rate(fleet_ws_upgrades_total{result="closed"}[30m])) or vector(0))
+          )
+          /
+          (
+            (
+                (sum(rate(fleet_http_requests_total{route="GET /vehicles"}[30m])) or vector(0))
+              + (sum(rate(fleet_ws_upgrades_total{result=~"accepted|closed"}[30m])) or vector(0))
+            ) > 0
+          )
+        labels:
+          slo: availability
+      - record: slo:sli_error:ratio_rate1h
+        expr: |
+          (
+              (sum(rate(fleet_http_requests_total{route="GET /vehicles", code=~"5.."}[1h])) or vector(0))
+            + (sum(rate(fleet_ws_upgrades_total{result="closed"}[1h])) or vector(0))
+          )
+          /
+          (
+            (
+                (sum(rate(fleet_http_requests_total{route="GET /vehicles"}[1h])) or vector(0))
+              + (sum(rate(fleet_ws_upgrades_total{result=~"accepted|closed"}[1h])) or vector(0))
+            ) > 0
+          )
+        labels:
+          slo: availability
+      - record: slo:sli_error:ratio_rate6h
+        expr: |
+          (
+              (sum(rate(fleet_http_requests_total{route="GET /vehicles", code=~"5.."}[6h])) or vector(0))
+            + (sum(rate(fleet_ws_upgrades_total{result="closed"}[6h])) or vector(0))
+          )
+          /
+          (
+            (
+                (sum(rate(fleet_http_requests_total{route="GET /vehicles"}[6h])) or vector(0))
+              + (sum(rate(fleet_ws_upgrades_total{result=~"accepted|closed"}[6h])) or vector(0))
+            ) > 0
+          )
+        labels:
+          slo: availability
+      - record: slo:sli_error:ratio_rate3d
+        expr: |
+          (
+              (sum(rate(fleet_http_requests_total{route="GET /vehicles", code=~"5.."}[3d])) or vector(0))
+            + (sum(rate(fleet_ws_upgrades_total{result="closed"}[3d])) or vector(0))
+          )
+          /
+          (
+            (
+                (sum(rate(fleet_http_requests_total{route="GET /vehicles"}[3d])) or vector(0))
+              + (sum(rate(fleet_ws_upgrades_total{result=~"accepted|closed"}[3d])) or vector(0))
+            ) > 0
+          )
+        labels:
+          slo: availability
+      - record: slo:sli_error:ratio_rate7d
+        expr: |
+          (
+              (sum(rate(fleet_http_requests_total{route="GET /vehicles", code=~"5.."}[7d])) or vector(0))
+            + (sum(rate(fleet_ws_upgrades_total{result="closed"}[7d])) or vector(0))
+          )
+          /
+          (
+            (
+                (sum(rate(fleet_http_requests_total{route="GET /vehicles"}[7d])) or vector(0))
+              + (sum(rate(fleet_ws_upgrades_total{result=~"accepted|closed"}[7d])) or vector(0))
+            ) > 0
+          )
+        labels:
+          slo: availability

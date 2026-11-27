@@ -77,6 +77,7 @@ services:
       - "9090:9090"
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
     # Overriding the command drops the image's defaults, so the first two flags
     # restate them. Exemplar storage lets freshness samples link to traces (T23).
@@ -87,6 +88,20 @@ services:
     healthcheck:
       # The image is busybox-based, so wget is available.
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/ready || exit 1"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  # Receives firing alerts from Prometheus and groups them by severity. Its UI
+  # (and Grafana's Alerting page, through a datasource) is where alerts show up.
+  alertmanager:
+    image: prom/alertmanager:v0.35.0
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9093/-/ready || exit 1"]
       interval: 5s
       timeout: 4s
       retries: 10
@@ -171,6 +186,8 @@ services:
       MAPBOX_TOKEN: ${MAPBOX_TOKEN:-}
       OTLP_ENDPOINT: otel-collector:4318
       LOG_LEVEL: ${SERVER_LOG_LEVEL:-info}
+      # Drills only: delay every push to burn the freshness SLO (T27).
+      INJECT_DELAY_MS: ${INJECT_DELAY_MS:-0}
     healthcheck:
       # Ready means Postgres and Redpanda are both reachable. wget is in the Alpine image.
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/readyz || exit 1"]

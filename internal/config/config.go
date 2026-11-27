@@ -34,6 +34,8 @@ type Config struct {
 
 	OTLPEndpoint     string  // OTLP_ENDPOINT: host:port of the Collector's OTLP/HTTP receiver
 	TraceSampleRatio float64 // TRACE_SAMPLE_RATIO: share of new traces kept, 0 to 1
+
+	InjectDelay time.Duration // INJECT_DELAY_MS: server waits this long before each push (drills only); 0 = off
 }
 
 // Defaults returns the configuration used when no env vars are set.
@@ -134,6 +136,15 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, fmt.Errorf("TRACE_SAMPLE_RATIO=%q: want a number from 0 to 1", v))
 		} else {
 			c.TraceSampleRatio = r
+		}
+	}
+
+	if v, ok := get("INJECT_DELAY_MS"); ok {
+		ms, err := strconv.Atoi(v)
+		if err != nil || ms < 0 {
+			errs = append(errs, fmt.Errorf("INJECT_DELAY_MS=%q: want a whole number of milliseconds, 0 or more", v))
+		} else {
+			c.InjectDelay = time.Duration(ms) * time.Millisecond
 		}
 	}
 

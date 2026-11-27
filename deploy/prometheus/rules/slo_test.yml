@@ -1,0 +1,81 @@
+# promtool unit tests for slo.yml. Run with `make test-rules`.
+# Series notation: 'a+bxN' is a, a+b, ... (N+1 samples), one per interval.
+rule_files:
+  - slo.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: freshness error ratio is the share of positions over 2 s
+    interval: 1m
+    input_series:
+      # 75 of every 100 positions within 2 s: error ratio 0.25 in every window.
+      - series: 'fleet_freshness_seconds_bucket{le="2.0", job="server"}'
+        values: '0+75x120'
+      - series: 'fleet_freshness_seconds_count{job="server"}'
+        values: '0+100x120'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate5m{slo="freshness"}
+        eval_time: 2h
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate5m{slo="freshness"}'
+            value: 0.25
+      - expr: slo:sli_error:ratio_rate1h{slo="freshness"}
+        eval_time: 2h
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{slo="freshness"}'
+            value: 0.25
+      - expr: slo:sli_error:ratio_rate7d{slo="freshness"}
+        eval_time: 2h
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate7d{slo="freshness"}'
+            value: 0.25
+
+  - name: availability counts 5xx and shutdown-closed upgrades, not client errors
+    interval: 1m
+    input_series:
+      # Per minute: 6 good GET /vehicles, 1 failed (500), 1 client error (404);
+      # 1 accepted upgrade, 1 closed by shutdown, 5 rejected handshakes.
+      # Bad = 500 + closed = 2; total = 6 + 1 + 1 (no 404) + 1 + 1 = 10 -> 0.2.
+      - series: 'fleet_http_requests_total{route="GET /vehicles", code="200"}'
+        values: '0+6x60'
+      - series: 'fleet_http_requests_total{route="GET /vehicles", code="500"}'
+        values: '0+1x60'
+      - series: 'fleet_http_requests_total{route="GET /vehicles", code="404"}'
+        values: '0+1x60'
+      - series: 'fleet_http_requests_total{route="GET /metrics", code="500"}'
+        values: '0+50x60'
+      - series: 'fleet_ws_upgrades_total{result="accepted"}'
+        values: '0+1x60'
+      - series: 'fleet_ws_upgrades_total{result="closed"}'
+        values: '0+1x60'
+      - series: 'fleet_ws_upgrades_total{result="rejected"}'
+        values: '0+5x60'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate5m{slo="availability"}
+        eval_time: 1h
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate5m{slo="availability"}'
+            value: 0.2
+
+  - name: an idle server has no availability ratio, so nothing can fire
+    interval: 1m
+    input_series:
+      - series: 'fleet_http_requests_total{route="GET /vehicles", code="200"}'
+        values: '0x60'
+      - series: 'fleet_ws_upgrades_total{result="accepted"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate5m{slo="availability"}
+        eval_time: 1h
+        exp_samples: []
+
+  - name: error budgets are 1 - target
+    promql_expr_test:
+      - expr: slo:error_budget:ratio
+        eval_time: 0m
+        exp_samples:
+          - labels: 'slo:error_budget:ratio{slo="freshness"}'
+            value: 0.01
+          - labels: 'slo:error_budget:ratio{slo="availability"}'
+            value: 0.005

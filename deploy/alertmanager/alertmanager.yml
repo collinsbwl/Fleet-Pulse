@@ -1,0 +1,26 @@
+# Routes burn-rate alerts by severity. The receivers have no integrations yet:
+# firing alerts are visible in the Alertmanager UI (http://localhost:9093) and
+# in Grafana under Alerting, grouped by receiver. Real notifications are one
+# block away: add slack_configs, email_configs or webhook_configs to a receiver.
+route:
+  receiver: ticket
+  group_by: [alertname, slo]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="page"]
+      receiver: page
+      repeat_interval: 1h
+    - matchers: [severity="ticket"]
+      receiver: ticket
+
+# A page already covers what its ticket says, so don't show both for one SLO.
+inhibit_rules:
+  - source_matchers: [severity="page"]
+    target_matchers: [severity="ticket"]
+    equal: [slo]
+
+receivers:
+  - name: page
+  - name: ticket

@@ -57,6 +57,11 @@ type Options struct {
 	// the global tracer provider, which records nothing until one is set up.
 	Tracer trace.Tracer
 
+	// InjectDelay, for drills only, makes every saved batch wait this long
+	// before it is pushed and its freshness recorded, so the freshness SLO burns
+	// and its alert can be tested. It holds up the whole loop, so lag grows too.
+	InjectDelay time.Duration
+
 	MaxBatch     int           // flush once this many records are buffered (default 1000)
 	FlushEvery   time.Duration // flush this long after the first buffered record (default 250ms)
 	RetryBackoff time.Duration // first wait after a failed write; doubles up to 10s (default 1s)
@@ -271,6 +276,10 @@ func (p *Pipeline) flush(ctx context.Context, recs []*kgo.Record, positions []*f
 // freshness chart links to its trace.
 func (p *Pipeline) push(now time.Time, positions []*fleetpulsev1.Position, traces []context.Context) {
 	pushSpans := p.startSpans(traces, spanPush, len(positions))
+	if p.opts.InjectDelay > 0 {
+		time.Sleep(p.opts.InjectDelay)
+		now = time.Now()
+	}
 	exemplars, _ := p.opts.Metrics.Freshness.(prometheus.ExemplarObserver)
 	for i, pos := range positions {
 		age := now.Sub(pos.GetEventTime().AsTime()).Seconds()

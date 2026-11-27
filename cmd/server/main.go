@@ -140,9 +140,13 @@ func run() error {
 	// After each batch is safely written, the pipeline hands it to the publisher,
 	// which sends the newest position of each vehicle to every browser on /ws.
 	p := pipeline.New(consumer, db, log, pipeline.Options{
-		Publisher: feed.NewPublisher(hub, log),
-		Metrics:   telemetry.NewPipeline(reg),
+		Publisher:   feed.NewPublisher(hub, log),
+		Metrics:     telemetry.NewPipeline(reg),
+		InjectDelay: cfg.InjectDelay,
 	})
+	if cfg.InjectDelay > 0 {
+		log.Warn("INJECT_DELAY_MS is set: every batch waits before it is pushed (drill mode)", "delay", cfg.InjectDelay.String())
+	}
 	runErr := p.Run(runCtx)
 
 	log.Info("shutting down; stopping http server")

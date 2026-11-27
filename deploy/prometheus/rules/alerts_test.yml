@@ -1,0 +1,119 @@
+# promtool unit tests for alerts.yml. Run with `make test-rules`.
+rule_files:
+  - slo.yml
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: everything late for 10 minutes pages and opens a ticket
+    interval: 1m
+    input_series:
+      - series: 'fleet_freshness_seconds_bucket{le="2.0"}'
+        values: '0x70'
+      - series: 'fleet_freshness_seconds_count'
+        values: '0+100x70'
+    alert_rule_test:
+      - alertname: FreshnessBurnRatePage
+        eval_time: 10m
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              slo: freshness
+            exp_annotations:
+              summary: "Positions are taking longer than 2 s to reach the map"
+              description: "The freshness SLO is burning its error budget at over 14.4x over 1h and 5m: the whole 7-day budget would be gone in about 12 hours."
+              runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/freshness.md"
+      - alertname: FreshnessBurnRateTicket
+        eval_time: 10m
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              slo: freshness
+            exp_annotations:
+              summary: "Positions are taking longer than 2 s to reach the map"
+              description: "The freshness SLO is burning its error budget at over 6x over 6h and 30m: the whole 7-day budget would be gone in about 28 hours."
+              runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/freshness.md"
+
+  - name: within the SLO (0.5% late, burn 0.5x) nothing fires
+    interval: 1m
+    input_series:
+      - series: 'fleet_freshness_seconds_bucket{le="2.0"}'
+        values: '0+995x120'
+      - series: 'fleet_freshness_seconds_count'
+        values: '0+1000x120'
+    alert_rule_test:
+      - alertname: FreshnessBurnRatePage
+        eval_time: 2h
+        exp_alerts: []
+      - alertname: FreshnessBurnRateTicket
+        eval_time: 2h
+        exp_alerts: []
+
+  - name: 10% late (burn 10x) is a ticket, not a page
+    interval: 1m
+    input_series:
+      - series: 'fleet_freshness_seconds_bucket{le="2.0"}'
+        values: '0+90x120'
+      - series: 'fleet_freshness_seconds_count'
+        values: '0+100x120'
+    alert_rule_test:
+      - alertname: FreshnessBurnRatePage
+        eval_time: 2h
+        exp_alerts: []
+      - alertname: FreshnessBurnRateTicket
+        eval_time: 2h
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              slo: freshness
+            exp_annotations:
+              summary: "Positions are taking longer than 2 s to reach the map"
+              description: "The freshness SLO is burning its error budget at over 6x over 6h and 30m: the whole 7-day budget would be gone in about 28 hours."
+              runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/freshness.md"
+
+  - name: a 5-minute spike after a good hour does not page
+    interval: 1m
+    # Good for 55 minutes, then nothing within 2 s for 5 minutes: the 5 m window
+    # is at 100% but the 1 h window only at about 8%, under 14.4% (14.4 x 1%).
+    input_series:
+      - series: 'fleet_freshness_seconds_bucket{le="2.0"}'
+        values: '0+100x55 5500x4'
+      - series: 'fleet_freshness_seconds_count'
+        values: '0+100x60'
+    alert_rule_test:
+      - alertname: FreshnessBurnRatePage
+        eval_time: 60m
+        exp_alerts: []
+
+  - name: 10% of map loads failing pages for availability
+    interval: 1m
+    input_series:
+      - series: 'fleet_http_requests_total{route="GET /vehicles", code="200"}'
+        values: '0+9x30'
+      - series: 'fleet_http_requests_total{route="GET /vehicles", code="500"}'
+        values: '0+1x30'
+    alert_rule_test:
+      - alertname: AvailabilityBurnRatePage
+        eval_time: 30m
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              slo: availability
+            exp_annotations:
+              summary: "Map loads or live-feed connections are failing"
+              description: "The availability SLO is burning its error budget at over 14.4x over 1h and 5m: the whole 7-day budget would be gone in about 12 hours."
+              runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/availability.md"
+
+  - name: an idle API never alerts
+    interval: 1m
+    input_series:
+      - series: 'fleet_http_requests_total{route="GET /vehicles", code="200"}'
+        values: '0x60'
+    alert_rule_test:
+      - alertname: AvailabilityBurnRatePage
+        eval_time: 1h
+        exp_alerts: []
+      - alertname: AvailabilityBurnRateTicket
+        eval_time: 1h
+        exp_alerts: []

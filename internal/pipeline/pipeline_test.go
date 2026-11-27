@@ -833,3 +833,27 @@ func TestTracedRecordsGetWriteAndPushSpans(t *testing.T) {
 		}
 	}
 }
+
+func TestInjectDelayHappensBeforeFreshnessIsRecorded(t *testing.T) {
+	m := telemetry.NewPipeline(nil)
+	stamp := func() *kgo.Record {
+		b, err := proto.Marshal(&fleetpulsev1.Position{VehicleId: "v-1", EventTime: timestamppb.Now()})
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		return &kgo.Record{Key: []byte("v-1"), Value: b}
+	}
+	src := &fakeSource{script: []pollResult{{recs: []*kgo.Record{stamp()}}}}
+
+	run(t, src, newSink(), Options{Metrics: m, MaxBatch: 1, FlushEvery: time.Hour, InjectDelay: 300 * time.Millisecond}, 1)
+
+	ch := make(chan prometheus.Metric, 1)
+	m.Freshness.Collect(ch)
+	var d dto.Metric
+	if err := (<-ch).Write(&d); err != nil {
+		t.Fatalf("reading histogram: %v", err)
+	}
+	if got := d.GetHistogram().GetSampleSum(); got < 0.3 {
+		t.Errorf("freshness = %.3fs, want at least the 0.3s injected delay", got)
+	}
+}

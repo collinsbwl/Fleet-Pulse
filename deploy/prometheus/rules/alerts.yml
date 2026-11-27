@@ -1,0 +1,82 @@
+# Multi-window, multi-burn-rate alerts (T27), Google SRE workbook style.
+# Burn rate = error ratio / error budget; 1x spends exactly the 7-day budget in
+# 7 days. An alert needs both a long and a short window over the threshold: the
+# long one proves the problem is big enough to matter, the short one that it is
+# still happening, so the alert also clears soon after a fix.
+#
+#   page:   14.4x over 1 h and 5 m  (2% of the budget in 1 h)
+#   ticket:  6x   over 6 h and 30 m (5% of the budget in 6 h)
+#
+# Annotations are static so promtool tests can match them exactly. The runbooks
+# arrive with the drills (T29+); until then the links point at their future paths.
+groups:
+  - name: slo-burn-rate
+    rules:
+      - alert: FreshnessBurnRatePage
+        expr: |
+          (
+            slo:sli_error:ratio_rate1h{slo="freshness"}
+              > on (slo) (14.4 * slo:error_budget:ratio{slo="freshness"})
+          )
+          and
+          (
+            slo:sli_error:ratio_rate5m{slo="freshness"}
+              > on (slo) (14.4 * slo:error_budget:ratio{slo="freshness"})
+          )
+        labels:
+          severity: page
+        annotations:
+          summary: "Positions are taking longer than 2 s to reach the map"
+          description: "The freshness SLO is burning its error budget at over 14.4x over 1h and 5m: the whole 7-day budget would be gone in about 12 hours."
+          runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/freshness.md"
+      - alert: FreshnessBurnRateTicket
+        expr: |
+          (
+            slo:sli_error:ratio_rate6h{slo="freshness"}
+              > on (slo) (6 * slo:error_budget:ratio{slo="freshness"})
+          )
+          and
+          (
+            slo:sli_error:ratio_rate30m{slo="freshness"}
+              > on (slo) (6 * slo:error_budget:ratio{slo="freshness"})
+          )
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Positions are taking longer than 2 s to reach the map"
+          description: "The freshness SLO is burning its error budget at over 6x over 6h and 30m: the whole 7-day budget would be gone in about 28 hours."
+          runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/freshness.md"
+      - alert: AvailabilityBurnRatePage
+        expr: |
+          (
+            slo:sli_error:ratio_rate1h{slo="availability"}
+              > on (slo) (14.4 * slo:error_budget:ratio{slo="availability"})
+          )
+          and
+          (
+            slo:sli_error:ratio_rate5m{slo="availability"}
+              > on (slo) (14.4 * slo:error_budget:ratio{slo="availability"})
+          )
+        labels:
+          severity: page
+        annotations:
+          summary: "Map loads or live-feed connections are failing"
+          description: "The availability SLO is burning its error budget at over 14.4x over 1h and 5m: the whole 7-day budget would be gone in about 12 hours."
+          runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/availability.md"
+      - alert: AvailabilityBurnRateTicket
+        expr: |
+          (
+            slo:sli_error:ratio_rate6h{slo="availability"}
+              > on (slo) (6 * slo:error_budget:ratio{slo="availability"})
+          )
+          and
+          (
+            slo:sli_error:ratio_rate30m{slo="availability"}
+              > on (slo) (6 * slo:error_budget:ratio{slo="availability"})
+          )
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Map loads or live-feed connections are failing"
+          description: "The availability SLO is burning its error budget at over 6x over 6h and 30m: the whole 7-day budget would be gone in about 28 hours."
+          runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/availability.md"

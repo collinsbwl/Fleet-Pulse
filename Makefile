@@ -10,7 +10,12 @@ BUF := docker run --rm --user "$$(id -u):$$(id -g)" -e BUF_CACHE_DIR=/tmp/buf \
 VEHICLES ?= 1000
 export VEHICLES
 
-.PHONY: help build test fmt check proto sim sim-local up down topics logs psql
+# promtool from the same Prometheus image the stack runs, so rules are checked by
+# the version that will load them.
+PROMTOOL := docker run --rm -v "$(CURDIR)/deploy/prometheus:/prometheus-config:ro" \
+	-w /prometheus-config/rules --entrypoint promtool prom/prometheus:v3.5.0
+
+.PHONY: help build test fmt check test-rules proto sim sim-local up down topics logs psql
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -30,6 +35,10 @@ check: ## Vet, test and check formatting (must pass before every commit)
 	go vet $(GO_PKGS)
 	go test $(GO_PKGS)
 
+test-rules: ## Check and unit-test the Prometheus SLO and alert rules with promtool
+	$(PROMTOOL) check rules slo.yml alerts.yml
+	$(PROMTOOL) test rules slo_test.yml alerts_test.yml
+
 proto: ## Lint .proto files and regenerate Go code into internal/pb
 	$(BUF) lint
 	$(BUF) generate
@@ -41,7 +50,7 @@ sim-local: ## Run the simulator on the host instead of in Docker (VEHICLES=n); C
 	go run ./cmd/simulator -vehicles $(VEHICLES)
 
 up: ## Build and start the whole stack: broker, database, server, simulator
-	$(COMPOSE) up -d --wait redpanda postgres console prometheus grafana jaeger otel-collector
+	$(COMPOSE) up -d --wait redpanda postgres console alertmanager prometheus grafana jaeger otel-collector
 	$(COMPOSE) run --rm redpanda-init
 	$(COMPOSE) up -d --build --wait server simulator
 

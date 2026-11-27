@@ -40,6 +40,7 @@ func TestLoadOverrides(t *testing.T) {
 		"SIM_METRICS_ADDR":   ":2113",
 		"OTLP_ENDPOINT":      "collector:4318",
 		"TRACE_SAMPLE_RATIO": "0.5",
+		"INJECT_DELAY_MS":    "3000",
 	}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -58,6 +59,7 @@ func TestLoadOverrides(t *testing.T) {
 		SimMetricsAddr:   ":2113",
 		OTLPEndpoint:     "collector:4318",
 		TraceSampleRatio: 0.5,
+		InjectDelay:      3 * time.Second,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("overrides mismatch:\nwant %+v\n got %+v", want, got)
@@ -93,6 +95,8 @@ func TestLoadInvalid(t *testing.T) {
 		{"interval negative", map[string]string{"SIM_INTERVAL": "-1s"}, []string{"SIM_INTERVAL"}},
 		{"sample ratio above 1", map[string]string{"TRACE_SAMPLE_RATIO": "5"}, []string{"TRACE_SAMPLE_RATIO"}},
 		{"sample ratio not a number", map[string]string{"TRACE_SAMPLE_RATIO": "lots"}, []string{"TRACE_SAMPLE_RATIO"}},
+		{"inject delay negative", map[string]string{"INJECT_DELAY_MS": "-5"}, []string{"INJECT_DELAY_MS"}},
+		{"inject delay not a number", map[string]string{"INJECT_DELAY_MS": "3s"}, []string{"INJECT_DELAY_MS"}},
 		{"sample ratio NaN", map[string]string{"TRACE_SAMPLE_RATIO": "NaN"}, []string{"TRACE_SAMPLE_RATIO"}},
 		{"sample ratio negative", map[string]string{"TRACE_SAMPLE_RATIO": "-0.1"}, []string{"TRACE_SAMPLE_RATIO"}},
 		{
