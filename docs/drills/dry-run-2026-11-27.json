@@ -1,0 +1,28 @@
+{
+  "drill": "dry-run",
+  "inject": "docker compose -f deploy/docker-compose.yml --env-file .env stop simulator",
+  "restore": "docker compose -f deploy/docker-compose.yml --env-file .env start simulator",
+  "hold_seconds": 30,
+  "stack_age_seconds": 1228,
+  "baseline_lag": 314,
+  "peak_lag": 259,
+  "timestamps": {
+    "injected": "2026-11-27T18:00:53Z",
+    "restored": "2026-11-27T18:01:23Z",
+    "readyz_failed": null,
+    "readyz_ok": null,
+    "stall_alert_firing": null,
+    "slo_alert_firing": null,
+    "recovered": "2026-11-27T18:01:24Z"
+  },
+  "readyz_failed_code": null,
+  "slo_alert": null,
+  "seconds": {
+    "time_to_detect": null,
+    "to_readyz_failed": null,
+    "to_stall_alert": null,
+    "to_slo_alert": null,
+    "time_to_recover": 1
+  },
+  "alerts_fired": []
+}

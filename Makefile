@@ -15,7 +15,8 @@ export VEHICLES
 PROMTOOL := docker run --rm -v "$(CURDIR)/deploy/prometheus:/prometheus-config:ro" \
 	-w /prometheus-config/rules --entrypoint promtool prom/prometheus:v3.5.0
 
-.PHONY: help build test fmt check test-rules proto sim sim-local up down topics logs psql
+.PHONY: help build test fmt check test-rules proto sim sim-local up down topics logs psql \
+	drill-dry drill-consumer drill-postgres drill-redpanda drill-latency
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -65,3 +66,30 @@ logs: ## Follow the server and simulator logs
 
 psql: ## Open a psql shell on the fleet database
 	$(COMPOSE) exec postgres psql -U fleet -d fleet
+
+# Failure drills (T28). Each runs scripts/drill.sh, which records detection and
+# recovery times in docs/drills/<name>-<date>.json. Run them on a stack that has
+# been up for an hour (no `make down` in between). HOLD=n overrides how many
+# seconds the fault lasts.
+DRILL := scripts/drill.sh
+
+drill-dry: ## Drill harness dry run: stop the simulator for HOLD s (default 30); no real fault
+	$(DRILL) dry-run --hold $(or $(HOLD),30) \
+		--inject '$(COMPOSE) stop simulator' --restore '$(COMPOSE) start simulator'
+
+drill-consumer: ## Drill: kill the server hard (no clean group leave), start it after HOLD s (default 10)
+	$(DRILL) consumer --hold $(or $(HOLD),10) \
+		--inject '$(COMPOSE) kill server' --restore '$(COMPOSE) start server'
+
+drill-postgres: ## Drill: pause Postgres for HOLD s (default 120)
+	$(DRILL) postgres --hold $(or $(HOLD),120) \
+		--inject '$(COMPOSE) pause postgres' --restore '$(COMPOSE) unpause postgres'
+
+drill-redpanda: ## Drill: stop Redpanda for HOLD s (default 120)
+	$(DRILL) redpanda --hold $(or $(HOLD),120) \
+		--inject '$(COMPOSE) stop redpanda' --restore '$(COMPOSE) start redpanda'
+
+drill-latency: ## Drill: recreate the server with INJECT_DELAY_MS=3000 for HOLD s (default 300)
+	$(DRILL) latency --hold $(or $(HOLD),300) \
+		--inject 'INJECT_DELAY_MS=3000 $(COMPOSE) up -d --no-deps --force-recreate server' \
+		--restore '$(COMPOSE) up -d --no-deps --force-recreate server'

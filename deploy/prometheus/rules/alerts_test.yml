@@ -3,7 +3,8 @@ rule_files:
   - slo.yml
   - alerts.yml
 
-evaluation_interval: 1m
+# 15 s, not 1 m: PipelineStalled uses a 30 s rate, which needs two samples.
+evaluation_interval: 15s
 
 tests:
   - name: everything late for 10 minutes pages and opens a ticket
@@ -116,4 +117,89 @@ tests:
         exp_alerts: []
       - alertname: AvailabilityBurnRateTicket
         eval_time: 1h
+        exp_alerts: []
+
+  - name: writes stop while the simulator is up, then the stall pages
+    interval: 15s
+    # Healthy for 5 minutes, then the written counter stops moving (Postgres
+    # paused). The 30 s rate reads 0 from about 5m30s and the 30 s `for` holds.
+    input_series:
+      - series: 'fleet_positions_written_total'
+        values: '0+250x20 5000x20'
+      - series: 'up{job="simulator"}'
+        values: '1x40'
+    alert_rule_test:
+      - alertname: PipelineStalled
+        eval_time: 5m
+        exp_alerts: []
+      - alertname: PipelineStalled
+        eval_time: 7m
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: "The server has stopped writing positions"
+              description: "No positions written for over a minute while the simulator is up or records are waiting. The map is frozen and the freshness SLO only sees it once writes resume."
+              runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/freshness.md"
+
+  - name: a dead server pages, though its metrics are gone
+    interval: 15s
+    input_series:
+      - series: 'fleet_positions_written_total'
+        values: '0+250x20 stale'
+      - series: 'up{job="simulator"}'
+        values: '1x40'
+    alert_rule_test:
+      - alertname: PipelineStalled
+        eval_time: 7m
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: "The server has stopped writing positions"
+              description: "No positions written for over a minute while the simulator is up or records are waiting. The map is frozen and the freshness SLO only sees it once writes resume."
+              runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/freshness.md"
+
+  - name: records waiting with the simulator gone still page
+    interval: 15s
+    input_series:
+      - series: 'fleet_positions_written_total'
+        values: '0+250x20 5000x20'
+      - series: 'fleet_consumer_lag{partition="0"}'
+        values: '40x20 3000x20'
+    alert_rule_test:
+      - alertname: PipelineStalled
+        eval_time: 7m
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: "The server has stopped writing positions"
+              description: "No positions written for over a minute while the simulator is up or records are waiting. The map is frozen and the freshness SLO only sees it once writes resume."
+              runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/freshness.md"
+
+  - name: a stopped simulator with nothing waiting is idle, not stalled
+    interval: 15s
+    input_series:
+      - series: 'fleet_positions_written_total'
+        values: '0+250x20 5000x20'
+      - series: 'up{job="simulator"}'
+        values: '1x20 0x20'
+      - series: 'fleet_consumer_lag{partition="0"}'
+        values: '40x20 0x20'
+    alert_rule_test:
+      - alertname: PipelineStalled
+        eval_time: 10m
+        exp_alerts: []
+
+  - name: a healthy pipeline never stalls
+    interval: 15s
+    input_series:
+      - series: 'fleet_positions_written_total'
+        values: '0+250x40'
+      - series: 'up{job="simulator"}'
+        values: '1x40'
+    alert_rule_test:
+      - alertname: PipelineStalled
+        eval_time: 10m
         exp_alerts: []

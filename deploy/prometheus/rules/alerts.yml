@@ -9,6 +9,11 @@
 #
 # Annotations are static so promtool tests can match them exactly. The runbooks
 # arrive with the drills (T29+); until then the links point at their future paths.
+#
+# PipelineStalled (T28) is a symptom alert, not an SLO alert. Freshness is only
+# recorded after a write, so during an outage the SLO sees nothing, and a short
+# outage on a warmed-up stack never reaches 14.4x over an hour. This one fires
+# about a minute into any stall instead.
 groups:
   - name: slo-burn-rate
     rules:
@@ -80,3 +85,28 @@ groups:
           summary: "Map loads or live-feed connections are failing"
           description: "The availability SLO is burning its error budget at over 6x over 6h and 30m: the whole 7-day budget would be gone in about 28 hours."
           runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/availability.md"
+
+  - name: pipeline
+    rules:
+      # Stalled = the server wrote nothing for 30 s while there was work: the
+      # simulator is up, or records are waiting (lag > 0). A dead server counts,
+      # since its written counter disappears and `or vector(0)` reads it as 0.
+      # A stopped simulator with nothing waiting is idle, not stalled.
+      - alert: PipelineStalled
+        expr: |
+          (
+            (sum(rate(fleet_positions_written_total[30s])) or vector(0)) == 0
+          )
+          and on ()
+          (
+            (max(up{job="simulator"}) == 1)
+            or on ()
+            (sum(fleet_consumer_lag) > 0)
+          )
+        for: 30s
+        labels:
+          severity: page
+        annotations:
+          summary: "The server has stopped writing positions"
+          description: "No positions written for over a minute while the simulator is up or records are waiting. The map is frozen and the freshness SLO only sees it once writes resume."
+          runbook_url: "https://github.com/collinsbwl/Fleet-Pulse/blob/main/docs/runbooks/freshness.md"
