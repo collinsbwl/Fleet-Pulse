@@ -86,6 +86,7 @@ func run() error {
 
 	mux := http.NewServeMux()
 	health.Register(mux)
+	mux.Handle("GET /metrics", telemetry.MetricsHandler(telemetry.NewRegistry()))
 	httpapi.RegisterVehicles(mux, db, log)
 	hub := ws.NewHub(log, ws.Options{})
 	mux.Handle("GET /ws", hub.Handler())

@@ -1,0 +1,16 @@
+# Provisioned at Grafana startup, so the datasource exists with no clicks and
+# survives `make down`. Dashboards (T25) refer to it by the fixed uid.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    uid: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      # Matches the scrape interval in deploy/prometheus/prometheus.yml, so
+      # $__rate_interval never picks a window shorter than two scrapes.
+      timeInterval: 5s

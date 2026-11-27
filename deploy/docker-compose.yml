@@ -71,6 +71,40 @@ services:
       timeout: 5s
       retries: 20
 
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      # The image is busybox-based, so wget is available.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/ready || exit 1"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      # Local only: anyone who can reach :3000 is an admin, with no login page.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
   # The Go services are built from ./deploy/Dockerfile. Inside Compose they reach
   # Redpanda and Postgres by service name, not localhost. `make up` starts them
   # after redpanda-init has created the topic.
@@ -123,3 +157,4 @@ services:
 volumes:
   redpanda-data:
   postgres-data:
+  prometheus-data:
