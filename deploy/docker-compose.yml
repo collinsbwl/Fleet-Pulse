@@ -168,6 +168,8 @@ services:
       POSTGRES_DSN: postgres://fleet:fleet@postgres:5432/fleet?sslmode=disable
       # From the repo-root .env (the Makefile passes it); blank disables the map.
       MAPBOX_TOKEN: ${MAPBOX_TOKEN:-}
+      OTLP_ENDPOINT: otel-collector:4318
+      LOG_LEVEL: ${SERVER_LOG_LEVEL:-info}
     healthcheck:
       # Ready means Postgres and Redpanda are both reachable. wget is in the Alpine image.
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/readyz || exit 1"]

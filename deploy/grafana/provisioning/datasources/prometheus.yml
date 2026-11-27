@@ -14,3 +14,12 @@ datasources:
       # Matches the scrape interval in deploy/prometheus/prometheus.yml, so
       # $__rate_interval never picks a window shorter than two scrapes.
       timeInterval: 5s
+      # Freshness exemplars carry a trace_id label; this turns each one into a
+      # link that opens the trace in the Jaeger UI. Not an internal link to the
+      # Jaeger datasource: Grafana 12.1 opens those with queryType "traceql",
+      # which the Jaeger datasource doesn't support, and shows "No data".
+      # $$ escapes provisioning's own $-interpolation.
+      exemplarTraceIdDestinations:
+        - name: trace_id
+          url: http://localhost:16686/trace/$${__value.raw}
+          urlDisplayLabel: Open trace in Jaeger

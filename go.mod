@@ -6,6 +6,7 @@ toolchain go1.24.5
 
 require (
 	github.com/coder/websocket v1.8.15
+	github.com/exaring/otelpgx v0.10.0
 	github.com/jackc/pgx/v5 v5.8.0
 	github.com/prometheus/client_golang v1.23.0
 	github.com/prometheus/client_model v0.6.2

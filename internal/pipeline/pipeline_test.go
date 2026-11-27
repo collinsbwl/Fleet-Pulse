@@ -15,6 +15,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/twmb/franz-go/pkg/kgo"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -751,6 +754,82 @@ func TestObservesFreshnessForEveryWrittenPosition(t *testing.T) {
 			if b.GetCumulativeCount() != 2 {
 				t.Errorf("le=10: want 2, got %d", b.GetCumulativeCount())
 			}
+		}
+	}
+}
+
+// traced returns rec(t, n) carrying a remote span context, as kotel would leave
+// it after reading the record's headers.
+func traced(t *testing.T, n int, sampled bool) *kgo.Record {
+	r := rec(t, n)
+	var flags trace.TraceFlags
+	if sampled {
+		flags = trace.FlagsSampled
+	}
+	r.Context = trace.ContextWithSpanContext(context.Background(), trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: trace.TraceID{byte(n + 1)}, SpanID: trace.SpanID{byte(n + 1)}, TraceFlags: flags, Remote: true,
+	}))
+	return r
+}
+
+func TestTracedRecordsGetWriteAndPushSpans(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exp),
+		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.NeverSample())))
+	defer func() { _ = tp.Shutdown(context.Background()) }()
+	m := telemetry.NewPipeline(nil)
+	src := &fakeSource{script: []pollResult{{recs: []*kgo.Record{
+		traced(t, 0, true), traced(t, 1, false), traced(t, 2, true), rec(t, 3),
+	}}}}
+	sink := newSink()
+	sink.fail = []error{errors.New("db down"), nil}
+
+	run(t, src, sink, Options{Metrics: m, Tracer: tp.Tracer("test"),
+		MaxBatch: 4, FlushEvery: time.Hour, RetryBackoff: time.Millisecond}, 1)
+
+	byName := map[string][]tracetest.SpanStub{}
+	for _, s := range exp.GetSpans() {
+		byName[s.Name] = append(byName[s.Name], s)
+	}
+	for _, name := range []string{spanWrite, spanPush} {
+		spans := byName[name]
+		if len(spans) != 2 {
+			t.Fatalf("%s: want 2 spans (the sampled records), got %d", name, len(spans))
+		}
+		for i, want := range []byte{1, 3} { // TraceID{n+1} of records 0 and 2
+			if got := spans[i].Parent.TraceID(); got != (trace.TraceID{want}) {
+				t.Errorf("%s[%d]: parent trace %s, want the record's own trace", name, i, got)
+			}
+		}
+		if len(spans[1].Links) != 1 || spans[1].Links[0].SpanContext.SpanID() != spans[0].SpanContext.SpanID() {
+			t.Errorf("%s: the second span should link to the first", name)
+		}
+	}
+	if ev := byName[spanWrite][0].Events; len(ev) != 1 || ev[0].Name != "write failed; retrying" {
+		t.Errorf("write span should record the failed attempt, got events %v", ev)
+	}
+
+	// Freshness exemplars carry the sampled records' trace IDs only.
+	ch := make(chan prometheus.Metric, 1)
+	m.Freshness.Collect(ch)
+	var d dto.Metric
+	if err := (<-ch).Write(&d); err != nil {
+		t.Fatalf("reading histogram: %v", err)
+	}
+	ids := map[string]bool{}
+	for _, b := range d.GetHistogram().GetBucket() {
+		for _, l := range b.GetExemplar().GetLabel() {
+			if l.GetName() == "trace_id" {
+				ids[l.GetValue()] = true
+			}
+		}
+	}
+	if len(ids) == 0 {
+		t.Fatal("no freshness exemplars recorded")
+	}
+	for id := range ids {
+		if id != (trace.TraceID{1}).String() && id != (trace.TraceID{3}).String() {
+			t.Errorf("exemplar trace_id %s is not a sampled record's trace", id)
 		}
 	}
 }

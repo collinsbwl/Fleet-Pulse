@@ -29,7 +29,7 @@ func RegisterVehicles(mux *http.ServeMux, src VehicleSource, log *slog.Logger) {
 		latest, err := src.Latest(ctx)
 		if err != nil {
 			// Log the cause; tell the client nothing that could leak internals.
-			log.Error("loading vehicles failed", "error", err)
+			log.ErrorContext(r.Context(), "loading vehicles failed", "error", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not load vehicles"})
 			return
 		}

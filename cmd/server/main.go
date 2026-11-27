@@ -14,6 +14,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/plugin/kotel"
+
 	"github.com/collinsbwl/Fleet-Pulse/internal/config"
 	"github.com/collinsbwl/Fleet-Pulse/internal/feed"
 	"github.com/collinsbwl/Fleet-Pulse/internal/httpapi"
@@ -26,8 +29,9 @@ import (
 )
 
 const (
-	connectTimeout  = 10 * time.Second
-	httpStopTimeout = 3 * time.Second
+	connectTimeout   = 10 * time.Second
+	httpStopTimeout  = 3 * time.Second
+	traceStopTimeout = 3 * time.Second
 )
 
 // The pipeline depends on interfaces; these fail the build if the real
@@ -63,6 +67,21 @@ func run() error {
 	runCtx, cancelRun := context.WithCancel(sigCtx)
 	defer cancelRun()
 
+	// Parent-based sampling: the server keeps exactly the traces the simulator
+	// sampled, carried in each record's headers.
+	tp, err := telemetry.NewTracerProvider(sigCtx, log, "server", cfg.OTLPEndpoint, cfg.TraceSampleRatio)
+	if err != nil {
+		return err
+	}
+	// Deferred first, so it runs last: after the final flush and the hub close.
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), traceStopTimeout)
+		defer cancel()
+		if err := tp.Shutdown(stopCtx); err != nil {
+			log.Warn("tracer did not flush cleanly", "error", err)
+		}
+	}()
+
 	connectCtx, cancel := context.WithTimeout(sigCtx, connectTimeout)
 	defer cancel()
 	db, err := store.New(connectCtx, cfg.PostgresDSN)
@@ -71,7 +90,15 @@ func run() error {
 	}
 	defer db.Close()
 
-	consumer, err := kafka.NewConsumer(connectCtx, cfg.KafkaBrokers, cfg.KafkaGroup, cfg.KafkaTopic)
+	// kotel reads each record's trace context from its headers and starts a
+	// "positions receive" span under the simulator's publish span.
+	consumeTracer := kotel.NewTracer(
+		kotel.TracerProvider(tp),
+		kotel.ConsumerGroup(cfg.KafkaGroup),
+		kotel.KeyFormatter(func(r *kgo.Record) (string, error) { return string(r.Key), nil }),
+	)
+	consumer, err := kafka.NewConsumer(connectCtx, cfg.KafkaBrokers, cfg.KafkaGroup, cfg.KafkaTopic,
+		kgo.WithHooks(kotel.NewKotel(kotel.WithTracer(consumeTracer)).Hooks()...))
 	if err != nil {
 		return err
 	}

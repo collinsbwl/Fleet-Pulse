@@ -2,10 +2,14 @@ package telemetry
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log/slog"
 	"strings"
 	"testing"
+
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 func TestNewLoggerWritesJSONWithService(t *testing.T) {
@@ -51,5 +55,48 @@ func TestNewLoggerFiltersByLevel(t *testing.T) {
 		if !strings.Contains(l, `"msg":"shown"`) {
 			t.Errorf("unexpected record: %s", l)
 		}
+	}
+}
+
+func TestLoggerAddsTraceIDsInsideASampledSpan(t *testing.T) {
+	exp := tracetest.NewInMemoryExporter()
+	tp := newTracerProvider("server", 1, sdktrace.WithSyncer(exp))
+	defer func() { _ = tp.Shutdown(context.Background()) }()
+	unsampled := newTracerProvider("server", 0, sdktrace.WithSyncer(exp))
+	defer func() { _ = unsampled.Shutdown(context.Background()) }()
+
+	sampledCtx, span := tp.Tracer("test").Start(context.Background(), "positions write")
+	defer span.End()
+	unsampledCtx, quiet := unsampled.Tracer("test").Start(context.Background(), "positions write")
+	defer quiet.End()
+
+	tests := []struct {
+		name      string
+		ctx       context.Context
+		wantTrace string
+		wantSpan  string
+	}{
+		{"inside a sampled span", sampledCtx, span.SpanContext().TraceID().String(), span.SpanContext().SpanID().String()},
+		{"inside an unsampled span", unsampledCtx, "", ""},
+		{"no span", context.Background(), "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			// With and WithGroup must keep the trace fields.
+			log := NewLogger(&buf, "server", slog.LevelInfo).With("batch", 1).WithGroup("g")
+
+			log.InfoContext(tt.ctx, "batch written")
+
+			var rec map[string]any
+			if err := json.Unmarshal(buf.Bytes(), &rec); err != nil {
+				t.Fatalf("not JSON: %v\n%s", err, buf.String())
+			}
+			got, _ := rec["trace_id"].(string)
+			gotSpan, _ := rec["span_id"].(string)
+			if got != tt.wantTrace || gotSpan != tt.wantSpan {
+				t.Errorf("trace_id=%q span_id=%q, want %q %q\n%s", got, gotSpan, tt.wantTrace, tt.wantSpan, buf.String())
+			}
+		})
 	}
 }
