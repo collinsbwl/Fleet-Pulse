@@ -41,8 +41,14 @@ func TestConsumerCommitSemantics(t *testing.T) {
 
 		first := newTestConsumer(ctx, t, group, topic)
 		recs := pollN(ctx, t, first, n)
+		if got := totalLag(ctx, t, first); got != n {
+			t.Errorf("lag before commit = %d, want %d", got, n)
+		}
 		if err := first.Commit(ctx, recs); err != nil {
 			t.Fatalf("commit: %v", err)
+		}
+		if got := totalLag(ctx, t, first); got != 0 {
+			t.Errorf("lag after commit = %d, want 0", got)
 		}
 		first.Close()
 
@@ -66,6 +72,20 @@ func TestConsumerCommitSemantics(t *testing.T) {
 			t.Fatalf("want %d records redelivered, got %d", n, len(got))
 		}
 	})
+}
+
+// totalLag sums the consumer's lag over every partition.
+func totalLag(ctx context.Context, t *testing.T, c *Consumer) int64 {
+	t.Helper()
+	lags, err := c.Lag(ctx)
+	if err != nil {
+		t.Fatalf("lag: %v", err)
+	}
+	var sum int64
+	for _, n := range lags {
+		sum += n
+	}
+	return sum
 }
 
 func newTestConsumer(ctx context.Context, t *testing.T, group, topic string) *Consumer {

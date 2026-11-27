@@ -1,5 +1,6 @@
 // Command simulator drives a fleet of simulated vehicles and publishes each
-// reading to Redpanda as a Protobuf Position, keyed by vehicle ID.
+// reading to Redpanda as a Protobuf Position, keyed by vehicle ID. It serves
+// Prometheus metrics at /metrics on SIM_METRICS_ADDR.
 package main
 
 import (
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -28,9 +30,10 @@ import (
 )
 
 const (
-	connectTimeout = 10 * time.Second
-	flushTimeout   = 10 * time.Second
-	statsEvery     = 5 * time.Second
+	connectTimeout  = 10 * time.Second
+	flushTimeout    = 10 * time.Second
+	statsEvery      = 5 * time.Second
+	httpStopTimeout = 3 * time.Second
 )
 
 func main() {
@@ -96,6 +99,25 @@ func run() error {
 		stats counters
 		wg    sync.WaitGroup
 	)
+
+	reg := telemetry.NewRegistry()
+	telemetry.RegisterProducer(reg, stats.sent.Load, stats.failed.Load)
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", telemetry.MetricsHandler(reg))
+	srv := &http.Server{Addr: cfg.SimMetricsAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		// Metrics are for watching; losing them should not stop the load.
+		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			log.Error("metrics listener failed", "addr", cfg.SimMetricsAddr, "error", err)
+		}
+	}()
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), httpStopTimeout)
+		defer cancel()
+		if err := srv.Shutdown(stopCtx); err != nil {
+			log.Warn("metrics listener did not stop cleanly", "error", err)
+		}
+	}()
 	for _, v := range sim.NewFleet(*vehicles, sim.London, *seed) {
 		if frozen[v.ID] {
 			continue

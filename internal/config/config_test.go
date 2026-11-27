@@ -28,30 +28,32 @@ func TestLoadDefaults(t *testing.T) {
 
 func TestLoadOverrides(t *testing.T) {
 	got, err := LoadFrom(env(map[string]string{
-		"LOG_LEVEL":     "debug",
-		"KAFKA_BROKERS": " redpanda:9092 , other:9092 ,",
-		"KAFKA_TOPIC":   "positions-test",
-		"KAFKA_GROUP":   "group-test",
-		"POSTGRES_DSN":  "postgres://u:p@db:5432/x",
-		"HTTP_ADDR":     ":9999",
-		"MAPBOX_TOKEN":  "pk.test",
-		"SIM_VEHICLES":  "50000",
-		"SIM_INTERVAL":  "250ms",
+		"LOG_LEVEL":        "debug",
+		"KAFKA_BROKERS":    " redpanda:9092 , other:9092 ,",
+		"KAFKA_TOPIC":      "positions-test",
+		"KAFKA_GROUP":      "group-test",
+		"POSTGRES_DSN":     "postgres://u:p@db:5432/x",
+		"HTTP_ADDR":        ":9999",
+		"MAPBOX_TOKEN":     "pk.test",
+		"SIM_VEHICLES":     "50000",
+		"SIM_INTERVAL":     "250ms",
+		"SIM_METRICS_ADDR": ":2113",
 	}))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
 	want := Config{
-		LogLevel:     slog.LevelDebug,
-		KafkaBrokers: []string{"redpanda:9092", "other:9092"},
-		KafkaTopic:   "positions-test",
-		KafkaGroup:   "group-test",
-		PostgresDSN:  "postgres://u:p@db:5432/x",
-		HTTPAddr:     ":9999",
-		MapboxToken:  "pk.test",
-		SimVehicles:  50000,
-		SimInterval:  250 * time.Millisecond,
+		LogLevel:       slog.LevelDebug,
+		KafkaBrokers:   []string{"redpanda:9092", "other:9092"},
+		KafkaTopic:     "positions-test",
+		KafkaGroup:     "group-test",
+		PostgresDSN:    "postgres://u:p@db:5432/x",
+		HTTPAddr:       ":9999",
+		MapboxToken:    "pk.test",
+		SimVehicles:    50000,
+		SimInterval:    250 * time.Millisecond,
+		SimMetricsAddr: ":2113",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("overrides mismatch:\nwant %+v\n got %+v", want, got)

@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	fleetpulsev1 "github.com/collinsbwl/Fleet-Pulse/internal/pb/fleetpulse/v1"
+	"github.com/collinsbwl/Fleet-Pulse/internal/telemetry"
 )
 
 // Source is where records come from; *kafka.Consumer satisfies it.
@@ -43,6 +44,10 @@ type Options struct {
 	// that failed to write is never published, so a browser can't see a position
 	// the database doesn't have.
 	Publisher Publisher
+
+	// Metrics, if set, are updated as records are read and written. Without it
+	// the pipeline keeps unregistered metrics that nobody sees.
+	Metrics *telemetry.Pipeline
 
 	MaxBatch     int           // flush once this many records are buffered (default 1000)
 	FlushEvery   time.Duration // flush this long after the first buffered record (default 250ms)
@@ -79,6 +84,9 @@ func (o *Options) setDefaults() {
 	}
 	if o.ShutdownFlush <= 0 {
 		o.ShutdownFlush = 5 * time.Second
+	}
+	if o.Metrics == nil {
+		o.Metrics = telemetry.NewPipeline(nil)
 	}
 }
 
@@ -150,6 +158,8 @@ func (p *Pipeline) Run(ctx context.Context) error {
 			decoded, dropped := decode(p.log, got)
 			positions = append(positions, decoded...)
 			p.stats.Dropped += uint64(dropped)
+			p.opts.Metrics.Consumed.Add(float64(len(got)))
+			p.opts.Metrics.Dropped.Add(float64(dropped))
 		}
 
 		if stopping {
@@ -188,6 +198,8 @@ func (p *Pipeline) flush(ctx context.Context, recs []*kgo.Record, positions []*f
 		err := p.sink.WriteBatch(writeCtx, positions)
 		cancelWrite()
 		if err == nil {
+			p.opts.Metrics.WriteDuration.Observe(time.Since(start).Seconds())
+			p.opts.Metrics.Written.Add(float64(len(positions)))
 			p.stats.Written += uint64(len(positions))
 			p.stats.Batches++
 			// Publish before committing: the commit can take a while and browsers
@@ -203,6 +215,7 @@ func (p *Pipeline) flush(ctx context.Context, recs []*kgo.Record, positions []*f
 			return false
 		}
 		p.stats.WriteFail++
+		p.opts.Metrics.WriteErrors.Inc()
 		p.log.Warn("write failed; retrying the same batch", "error", err, "records", len(recs), "retry_in", backoff.String())
 		if !sleep(ctx, backoff) {
 			return false

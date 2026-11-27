@@ -11,11 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	fleetpulsev1 "github.com/collinsbwl/Fleet-Pulse/internal/pb/fleetpulse/v1"
+	"github.com/collinsbwl/Fleet-Pulse/internal/telemetry"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -665,4 +669,47 @@ func TestPipelineWorksWithoutAPublisher(t *testing.T) {
 	if got := j.list(); fmt.Sprint(got) != fmt.Sprint([]string{"write:2", "commit"}) {
 		t.Fatalf("want a write then a commit, got %v", got)
 	}
+}
+
+func TestRecordsMetrics(t *testing.T) {
+	batch := append(recs(t, 0, 3), &kgo.Record{Key: []byte("junk"), Value: []byte{0xff, 0xff, 0xff}})
+	src := &fakeSource{script: []pollResult{{recs: batch}}}
+	sink := newSink()
+	sink.fail = []error{errors.New("db down"), nil}
+	m := telemetry.NewPipeline(nil)
+
+	run(t, src, sink, Options{Metrics: m, MaxBatch: 4, FlushEvery: time.Hour, RetryBackoff: time.Millisecond}, 1)
+
+	for _, c := range []struct {
+		name string
+		got  float64
+		want float64
+	}{
+		{"consumed", testutil.ToFloat64(m.Consumed), 4},
+		{"dropped", testutil.ToFloat64(m.Dropped), 1},
+		{"written", testutil.ToFloat64(m.Written), 3},
+		{"write errors", testutil.ToFloat64(m.WriteErrors), 1},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %v, want %v", c.name, c.got, c.want)
+		}
+	}
+	// Only the successful write is timed.
+	if n := testutil.CollectAndCount(m.WriteDuration); n != 1 {
+		t.Fatalf("write duration: want 1 series, got %d", n)
+	}
+	if got := histogramCount(t, m); got != 1 {
+		t.Errorf("write duration observations = %d, want 1", got)
+	}
+}
+
+func histogramCount(t *testing.T, m *telemetry.Pipeline) uint64 {
+	t.Helper()
+	ch := make(chan prometheus.Metric, 1)
+	m.WriteDuration.Collect(ch)
+	var d dto.Metric
+	if err := (<-ch).Write(&d); err != nil {
+		t.Fatalf("reading histogram: %v", err)
+	}
+	return d.GetHistogram().GetSampleCount()
 }

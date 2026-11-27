@@ -1,6 +1,6 @@
 // Command server consumes vehicle positions from Redpanda and stores them in
 // PostgreSQL. It serves the map page, the vehicles API, the live WebSocket feed
-// and health endpoints; later tasks add metrics.
+// and health endpoints, and Prometheus metrics at /metrics.
 package main
 
 import (
@@ -86,9 +86,12 @@ func run() error {
 
 	mux := http.NewServeMux()
 	health.Register(mux)
-	mux.Handle("GET /metrics", telemetry.MetricsHandler(telemetry.NewRegistry()))
+	reg := telemetry.NewRegistry()
+	mux.Handle("GET /metrics", telemetry.MetricsHandler(reg))
 	httpapi.RegisterVehicles(mux, db, log)
 	hub := ws.NewHub(log, ws.Options{})
+	telemetry.RegisterHub(reg, hub.Clients, hub.Dropped)
+	telemetry.RegisterLag(reg, log, consumer.Lag)
 	mux.Handle("GET /ws", hub.Handler())
 	httpapi.RegisterStatic(mux, web.Files, cfg.MapboxToken)
 	srv := &http.Server{Addr: cfg.HTTPAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
@@ -108,7 +111,10 @@ func run() error {
 	// a final attempt to write and commit its buffered batch.
 	// After each batch is safely written, the pipeline hands it to the publisher,
 	// which sends the newest position of each vehicle to every browser on /ws.
-	p := pipeline.New(consumer, db, log, pipeline.Options{Publisher: feed.NewPublisher(hub, log)})
+	p := pipeline.New(consumer, db, log, pipeline.Options{
+		Publisher: feed.NewPublisher(hub, log),
+		Metrics:   telemetry.NewPipeline(reg),
+	})
 	runErr := p.Run(runCtx)
 
 	log.Info("shutting down; stopping http server")

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
@@ -13,6 +14,9 @@ import (
 // handled, so a crash replays records instead of losing them (at-least-once).
 type Consumer struct {
 	client *kgo.Client
+	admin  *kadm.Client
+	group  string
+	topic  string
 }
 
 // NewConsumer joins the group and checks the brokers are reachable. A new group
@@ -36,7 +40,7 @@ func NewConsumer(ctx context.Context, brokers []string, group, topic string, ext
 		client.Close()
 		return nil, fmt.Errorf("reaching kafka brokers %v: %w", brokers, err)
 	}
-	return &Consumer{client: client}, nil
+	return &Consumer{client: client, admin: kadm.NewClient(client), group: group, topic: topic}, nil
 }
 
 // Poll waits for records and returns at most max of them.
@@ -88,6 +92,38 @@ func (c *Consumer) Ping(ctx context.Context) error {
 		return fmt.Errorf("pinging kafka brokers: %w", err)
 	}
 	return nil
+}
+
+// Lag returns, for each partition of the topic, how many records the group has
+// not yet committed. It asks the brokers each time, so it still moves while the
+// pipeline is stuck and isn't polling. Partitions whose offsets could not be
+// read are left out and reported in the error.
+func (c *Consumer) Lag(ctx context.Context) (map[int32]int64, error) {
+	described, err := c.admin.Lag(ctx, c.group)
+	if err != nil {
+		return nil, fmt.Errorf("looking up lag for group %s: %w", c.group, err)
+	}
+	g, ok := described[c.group]
+	if !ok {
+		return nil, fmt.Errorf("looking up lag for group %s: group not described", c.group)
+	}
+	if err := g.Error(); err != nil {
+		return nil, fmt.Errorf("looking up lag for group %s: %w", c.group, err)
+	}
+
+	lags := make(map[int32]int64, len(g.Lag[c.topic]))
+	var errs []error
+	for p, l := range g.Lag[c.topic] {
+		if l.Err != nil {
+			errs = append(errs, fmt.Errorf("partition %d: %w", p, l.Err))
+			continue
+		}
+		lags[p] = l.Lag
+	}
+	if err := errors.Join(errs...); err != nil {
+		return lags, fmt.Errorf("looking up lag for group %s: %w", c.group, err)
+	}
+	return lags, nil
 }
 
 // Close leaves the group, so its partitions move to another member quickly.

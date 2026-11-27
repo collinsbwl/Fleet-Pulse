@@ -28,21 +28,23 @@ type Config struct {
 
 	MapboxToken string // MAPBOX_TOKEN: public "pk." token for the map; empty disables the map
 
-	SimVehicles int           // SIM_VEHICLES: number of simulated vehicles
-	SimInterval time.Duration // SIM_INTERVAL: time between readings per vehicle
+	SimVehicles    int           // SIM_VEHICLES: number of simulated vehicles
+	SimInterval    time.Duration // SIM_INTERVAL: time between readings per vehicle
+	SimMetricsAddr string        // SIM_METRICS_ADDR: simulator's /metrics listen address
 }
 
 // Defaults returns the configuration used when no env vars are set.
 func Defaults() Config {
 	return Config{
-		LogLevel:     slog.LevelInfo,
-		KafkaBrokers: []string{"localhost:19092"},
-		KafkaTopic:   "positions",
-		KafkaGroup:   "fleet-server",
-		PostgresDSN:  "postgres://fleet:fleet@localhost:5432/fleet?sslmode=disable",
-		HTTPAddr:     ":8080",
-		SimVehicles:  1000,
-		SimInterval:  time.Second,
+		LogLevel:       slog.LevelInfo,
+		KafkaBrokers:   []string{"localhost:19092"},
+		KafkaTopic:     "positions",
+		KafkaGroup:     "fleet-server",
+		PostgresDSN:    "postgres://fleet:fleet@localhost:5432/fleet?sslmode=disable",
+		HTTPAddr:       ":8080",
+		SimVehicles:    1000,
+		SimInterval:    time.Second,
+		SimMetricsAddr: ":2112",
 	}
 }
 
@@ -111,6 +113,10 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		} else {
 			c.SimInterval = d
 		}
+	}
+
+	if v, ok := get("SIM_METRICS_ADDR"); ok {
+		c.SimMetricsAddr = v
 	}
 
 	if err := errors.Join(errs...); err != nil {
