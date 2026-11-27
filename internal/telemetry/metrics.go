@@ -123,9 +123,14 @@ func RegisterProducer(reg prometheus.Registerer, sent, failed func() uint64) {
 
 // HTTP holds the availability SLI metrics. Build it with NewHTTP.
 type HTTP struct {
-	Requests *prometheus.CounterVec // by route pattern and status code
-	Upgrades *prometheus.CounterVec // WebSocket upgrade attempts by result
+	Requests *prometheus.CounterVec   // by route pattern and status code
+	Duration *prometheus.HistogramVec // request duration by route pattern
+	Upgrades *prometheus.CounterVec   // WebSocket upgrade attempts by result
 }
+
+// RequestDurationBuckets run from 5 ms to 5 s. API calls here take a few
+// milliseconds; the top buckets catch a slow database behind GET /vehicles.
+var RequestDurationBuckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5}
 
 // WebSocket upgrade results, the values of the result label on
 // fleet_ws_upgrades_total.
@@ -143,6 +148,11 @@ func NewHTTP(reg prometheus.Registerer) *HTTP {
 			Name: "fleet_http_requests_total",
 			Help: "HTTP requests served, by route pattern and status code.",
 		}, []string{"route", "code"}),
+		Duration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "fleet_http_request_duration_seconds",
+			Help:    "Time to serve HTTP requests, by route pattern. WebSocket connections are not included.",
+			Buckets: RequestDurationBuckets,
+		}, []string{"route"}),
 		Upgrades: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "fleet_ws_upgrades_total",
 			Help: "WebSocket upgrade attempts, by result.",
@@ -154,7 +164,7 @@ func NewHTTP(reg prometheus.Registerer) *HTTP {
 		m.Upgrades.WithLabelValues(r)
 	}
 	if reg != nil {
-		reg.MustRegister(m.Requests, m.Upgrades)
+		reg.MustRegister(m.Requests, m.Duration, m.Upgrades)
 	}
 	return m
 }

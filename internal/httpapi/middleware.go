@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/collinsbwl/Fleet-Pulse/internal/telemetry"
 )
@@ -14,11 +15,15 @@ import (
 const unmatched = "unmatched"
 
 // Instrument counts every request handled by mux in m.Requests, labelled with
-// the route pattern that matched (such as "GET /vehicles") and the status code.
-// It must wrap the ServeMux itself: the mux records the matched pattern on the
-// request, which is read after the handler returns.
+// the route pattern that matched (such as "GET /vehicles") and the status code,
+// and times it in m.Duration. It must wrap the ServeMux itself: the mux records
+// the matched pattern on the request, which is read after the handler returns.
+//
+// A WebSocket upgrade (101) is counted but not timed: its handler returns only
+// when the browser disconnects, so its "duration" is how long someone watched.
 func Instrument(mux *http.ServeMux, m *telemetry.HTTP) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w}
 		mux.ServeHTTP(sw, r)
 
@@ -26,7 +31,11 @@ func Instrument(mux *http.ServeMux, m *telemetry.HTTP) http.Handler {
 		if route == "" {
 			route = unmatched
 		}
-		m.Requests.WithLabelValues(route, strconv.Itoa(sw.code())).Inc()
+		code := sw.code()
+		m.Requests.WithLabelValues(route, strconv.Itoa(code)).Inc()
+		if code != http.StatusSwitchingProtocols {
+			m.Duration.WithLabelValues(route).Observe(time.Since(start).Seconds())
+		}
 	})
 }
 

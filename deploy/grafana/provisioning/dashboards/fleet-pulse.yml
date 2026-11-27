@@ -1,0 +1,14 @@
+# Loads every dashboard JSON in deploy/grafana/dashboards at startup, so the
+# dashboards exist with no clicks and survive `make down`. They are read-only in
+# the UI: change the JSON files instead, so the repo stays the source of truth.
+apiVersion: 1
+
+providers:
+  - name: fleet-pulse
+    folder: Fleet Pulse
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 10
+    options:
+      path: /var/lib/grafana/dashboards

@@ -45,6 +45,10 @@ func TestInstrumentCountsByRouteAndCode(t *testing.T) {
 	if n := testutil.CollectAndCount(m.Requests); n != len(tests) {
 		t.Errorf("want %d series, got %d", len(tests), n)
 	}
+	// One duration series per route, whatever the status code.
+	if n := testutil.CollectAndCount(m.Duration); n != 4 {
+		t.Errorf("want 4 duration series (3 routes + unmatched), got %d", n)
+	}
 }
 
 // A WebSocket handler must still be able to hijack the connection through the
@@ -77,5 +81,9 @@ func TestInstrumentLetsWebSocketsUpgrade(t *testing.T) {
 			t.Fatal(`want requests{route="GET /ws",code="101"} = 1`)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	// The socket's lifetime is not a request duration.
+	if n := testutil.CollectAndCount(m.Duration); n != 0 {
+		t.Errorf("a WebSocket upgrade should not be timed, got %d duration series", n)
 	}
 }
