@@ -1,0 +1,34 @@
+{
+  "drill": "latency",
+  "inject": "INJECT_DELAY_MS=3000 docker compose -f deploy/docker-compose.yml --env-file .env up -d --no-deps --force-recreate server",
+  "restore": "docker compose -f deploy/docker-compose.yml --env-file .env up -d --no-deps --force-recreate server",
+  "hold_seconds": 300,
+  "stack_age_seconds": 158,
+  "baseline_lag": 43032,
+  "peak_lag": 201286,
+  "timestamps": {
+    "injected": "2026-11-27T19:25:51Z",
+    "restored": "2026-11-27T19:30:51Z",
+    "readyz_failed": null,
+    "readyz_ok": null,
+    "stall_alert_firing": null,
+    "slo_alert_firing": "2026-11-27T19:30:46Z",
+    "recovered": "2026-11-27T19:31:00Z"
+  },
+  "readyz_failed_code": null,
+  "readyz_refailures": 0,
+  "slo_alert": "FreshnessBurnRatePage",
+  "seconds": {
+    "time_to_detect": 295,
+    "to_readyz_failed": null,
+    "to_stall_alert": null,
+    "to_slo_alert": 295,
+    "time_to_recover": 9
+  },
+  "alerts_fired": [
+    {
+      "alert": "FreshnessBurnRatePage",
+      "firing": "2026-11-27T19:30:46Z"
+    }
+  ]
+}

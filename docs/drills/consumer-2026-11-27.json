@@ -1,0 +1,34 @@
+{
+  "drill": "consumer",
+  "inject": "docker compose -f deploy/docker-compose.yml --env-file .env kill server",
+  "restore": "docker compose -f deploy/docker-compose.yml --env-file .env start server",
+  "hold_seconds": 10,
+  "stack_age_seconds": 6156,
+  "baseline_lag": 287,
+  "peak_lag": 43032,
+  "timestamps": {
+    "injected": "2026-11-27T19:23:02Z",
+    "restored": "2026-11-27T19:23:12Z",
+    "readyz_failed": "2026-11-27T19:23:02Z",
+    "readyz_ok": "2026-11-27T19:23:14Z",
+    "stall_alert_firing": null,
+    "slo_alert_firing": "2026-11-27T19:23:56Z",
+    "recovered": "2026-11-27T19:24:15Z"
+  },
+  "readyz_failed_code": "000",
+  "readyz_refailures": 0,
+  "slo_alert": "FreshnessBurnRateTicket",
+  "seconds": {
+    "time_to_detect": 0,
+    "to_readyz_failed": 0,
+    "to_stall_alert": null,
+    "to_slo_alert": 54,
+    "time_to_recover": 63
+  },
+  "alerts_fired": [
+    {
+      "alert": "FreshnessBurnRateTicket",
+      "firing": "2026-11-27T19:23:56Z"
+    }
+  ]
+}

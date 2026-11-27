@@ -1,0 +1,34 @@
+{
+  "drill": "redpanda",
+  "inject": "docker compose -f deploy/docker-compose.yml --env-file .env stop redpanda",
+  "restore": "docker compose -f deploy/docker-compose.yml --env-file .env start redpanda",
+  "hold_seconds": 120,
+  "stack_age_seconds": 5907,
+  "baseline_lag": 10604,
+  "peak_lag": 275,
+  "timestamps": {
+    "injected": "2026-11-27T19:18:53Z",
+    "restored": "2026-11-27T19:20:53Z",
+    "readyz_failed": "2026-11-27T19:18:59Z",
+    "readyz_ok": "2026-11-27T19:20:54Z",
+    "stall_alert_firing": "2026-11-27T19:19:50Z",
+    "slo_alert_firing": null,
+    "recovered": "2026-11-27T19:21:00Z"
+  },
+  "readyz_failed_code": "503",
+  "readyz_refailures": 0,
+  "slo_alert": null,
+  "seconds": {
+    "time_to_detect": 6,
+    "to_readyz_failed": 6,
+    "to_stall_alert": 57,
+    "to_slo_alert": null,
+    "time_to_recover": 7
+  },
+  "alerts_fired": [
+    {
+      "alert": "PipelineStalled",
+      "firing": "2026-11-27T19:19:50Z"
+    }
+  ]
+}

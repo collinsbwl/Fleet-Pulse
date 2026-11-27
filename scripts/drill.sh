@@ -4,11 +4,12 @@
 #   scripts/drill.sh <name> --inject '<cmd>' --restore '<cmd>' [--hold SECONDS] [--timeout SECONDS]
 #
 # Steps:
-#   1. Baseline: the highest consumer lag of the last 5 minutes, and the alerts
-#      already firing (those are ignored afterwards).
+#   1. Baseline: twice the median consumer lag of the last 5 minutes (at least
+#      1,000), and the alerts already firing (those are ignored afterwards).
 #   2. Run --inject, hold the fault for --hold seconds, then run --restore.
 #   3. All along, poll /readyz and Prometheus once a second for:
-#        - the first /readyz failure (not 200) and its return to 200,
+#        - the first /readyz failure (not 200), its last return to 200, and how
+#          many times it failed again in between,
 #        - PipelineStalled firing, and any SLO burn-rate alert firing,
 #        - recovery: sum(fleet_consumer_lag) at or under the baseline for 60 s
 #          in a row after the restore. A missing lag series (server or broker
@@ -31,6 +32,7 @@ fi
 : "${READYZ_URL:?READYZ_URL not set (see deploy/drill.env)}"
 
 RECOVERY_HOLD=60   # seconds lag must stay at or under baseline
+BASELINE_FLOOR=1000 # about one second of traffic; normal lag swings between ~30 and ~300
 MIN_STACK_AGE=3600 # below this the 1 h burn-rate window fires unrealistically fast
 STALL_ALERT=PipelineStalled
 
@@ -88,16 +90,26 @@ elif (( stack_age < MIN_STACK_AGE )); then
   log "warning: server up only ${stack_age}s (< ${MIN_STACK_AGE}s); SLO burn-rate alerts will fire faster than they would in steady state"
 fi
 
-baseline="$(prom 'max_over_time(sum(fleet_consumer_lag)[5m:5s])')"
-[[ -n "$baseline" ]] || { echo "no fleet_consumer_lag in Prometheus; is the stack running?" >&2; exit 1; }
-baseline="${baseline%.*}"
+# Recovery threshold: twice the median lag of the last 5 minutes, and at least
+# BASELINE_FLOOR. Not the maximum: one write stall or an earlier drill inside
+# the window would set the bar so high that "recovered" came at once.
+median="$(prom 'quantile_over_time(0.5, sum(fleet_consumer_lag)[5m:5s])')"
+[[ -n "$median" ]] || { echo "no fleet_consumer_lag in Prometheus; is the stack running?" >&2; exit 1; }
+median="${median%.*}"
+if (( median > BASELINE_FLOOR )); then
+  echo "lag is not at rest (median ${median} over the last 5 minutes); wait for the last drill to settle" >&2
+  exit 1
+fi
+baseline=$(( median * 2 ))
+(( baseline < BASELINE_FLOOR )) && baseline=$BASELINE_FLOOR
 pre_firing="$(firing_alerts)"
-log "baseline lag ${baseline}; already firing: ${pre_firing:-none}"
+log "baseline lag ${baseline} (median ${median}); already firing: ${pre_firing:-none}"
 
 # --- inject, hold, restore, watch -----------------------------------------------
 readyz_failed_at="" readyz_failed_code="" readyz_ok_at=""
 stall_at="" slo_alert_at="" slo_alert_name="" recovered_at=""
 restored_at="" under_since="" peak_lag=0
+readyz_up="" readyz_flaps=0
 alerts_seen=""   # "name epoch" lines, first firing after injection
 
 injected_at="$(date +%s)"
@@ -115,18 +127,29 @@ while :; do
     now="$(date +%s)"
   fi
 
+  # Each signal is stamped when its answer arrives, not when the loop started:
+  # a hung /readyz takes up to 3 s, which would make detection look early.
   code="$(readyz_code)"
+  now="$(date +%s)"
   if [[ "$code" != "200" ]]; then
     if [[ -z "$readyz_failed_at" ]]; then
       readyz_failed_at="$now" readyz_failed_code="$code"
       log "/readyz failing (${code})"
+    elif [[ "$readyz_up" == 1 ]]; then
+      readyz_flaps=$(( readyz_flaps + 1 ))
+      log "/readyz failing again (${code})"
     fi
-    readyz_ok_at=""
-  elif [[ -n "$readyz_failed_at" && -z "$readyz_ok_at" ]]; then
-    readyz_ok_at="$now"
-    log "/readyz back to 200"
+    readyz_up=0 readyz_ok_at=""
+  else
+    if [[ "$readyz_up" == 0 ]]; then
+      readyz_ok_at="$now"
+      log "/readyz back to 200"
+    fi
+    readyz_up=1
   fi
 
+  firing="$(firing_alerts)"
+  now="$(date +%s)"
   while IFS= read -r alert; do
     [[ -z "$alert" ]] && continue
     grep -qxF "$alert" <<<"$pre_firing" && continue
@@ -138,9 +161,10 @@ while :; do
     elif [[ "$alert" == *BurnRate* && -z "$slo_alert_at" ]]; then
       slo_alert_at="$now" slo_alert_name="$alert"
     fi
-  done <<<"$(firing_alerts)"
+  done <<<"$firing"
 
   lag="$(prom 'sum(fleet_consumer_lag)')"
+  now="$(date +%s)"
   lag="${lag%.*}"
   [[ -n "$lag" ]] && (( lag > peak_lag )) && peak_lag="$lag"
 
@@ -183,7 +207,7 @@ alerts_json="$(printf '%s' "$alerts_seen" | jq -R -s '
 
 jq -n \
   --arg name "$NAME" --arg inject "$INJECT" --arg restore "$RESTORE" \
-  --argjson hold "$HOLD" --argjson stack_age "${stack_age:-null}" \
+  --argjson hold "$HOLD" --argjson flaps "$readyz_flaps" --argjson stack_age "${stack_age:-null}" \
   --argjson baseline "$baseline" --argjson peak "$peak_lag" \
   --argjson injected "$(ts "$injected_at")" --argjson restored "$(ts "$restored_at")" \
   --argjson readyz_failed "$(ts "$readyz_failed_at")" --arg readyz_code "$readyz_failed_code" \
@@ -215,6 +239,7 @@ jq -n \
       recovered: $recovered
     },
     readyz_failed_code: (if $readyz_code == "" then null else $readyz_code end),
+    readyz_refailures: $flaps,
     slo_alert: (if $slo_name == "" then null else $slo_name end),
     seconds: {
       time_to_detect: $ttd,
