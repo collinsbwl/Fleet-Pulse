@@ -1,0 +1,11 @@
+# Jaeger datasource for Grafana. The fixed uid lets dashboards and the
+# Prometheus exemplar link (T23) point at it.
+apiVersion: 1
+
+datasources:
+  - name: Jaeger
+    type: jaeger
+    uid: jaeger
+    access: proxy
+    url: http://jaeger:16686
+    editable: false

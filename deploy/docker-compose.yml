@@ -111,6 +111,37 @@ services:
       timeout: 4s
       retries: 20
 
+  # Traces: services send OTLP to the Collector, which forwards to Jaeger.
+  jaeger:
+    image: jaegertracing/jaeger:2.20.0
+    command: ["--config", "/etc/jaeger/config.yaml"]
+    # The image runs as uid 10001 but a fresh named volume is owned by root, so
+    # Badger couldn't write to it. Local stack only.
+    user: root
+    ports:
+      - "16686:16686" # UI
+    volumes:
+      - ./jaeger/config.yaml:/etc/jaeger/config.yaml:ro
+      - jaeger-data:/badger
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:13133/status || exit 1"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.165.0
+    command: ["--config", "/etc/otelcol/config.yaml"]
+    depends_on:
+      jaeger:
+        condition: service_healthy
+    ports:
+      - "4317:4317" # OTLP gRPC, for host-run processes
+      - "4318:4318" # OTLP HTTP, for host-run processes
+    volumes:
+      - ./otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+    # No healthcheck: the image has no shell or wget.
+
   # The Go services are built from ./deploy/Dockerfile. Inside Compose they reach
   # Redpanda and Postgres by service name, not localhost. `make up` starts them
   # after redpanda-init has created the topic.
@@ -159,8 +190,10 @@ services:
     environment:
       KAFKA_BROKERS: redpanda:9092
       SIM_VEHICLES: ${VEHICLES:-1000}
+      OTLP_ENDPOINT: otel-collector:4318
 
 volumes:
   redpanda-data:
   postgres-data:
   prometheus-data:
+  jaeger-data:

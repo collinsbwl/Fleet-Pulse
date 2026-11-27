@@ -1,6 +1,7 @@
 // Command simulator drives a fleet of simulated vehicles and publishes each
 // reading to Redpanda as a Protobuf Position, keyed by vehicle ID. It serves
-// Prometheus metrics at /metrics on SIM_METRICS_ADDR.
+// Prometheus metrics at /metrics on SIM_METRICS_ADDR and sends a sample of
+// produce spans to the OpenTelemetry Collector at OTLP_ENDPOINT.
 package main
 
 import (
@@ -19,6 +20,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/plugin/kotel"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -30,10 +33,11 @@ import (
 )
 
 const (
-	connectTimeout  = 10 * time.Second
-	flushTimeout    = 10 * time.Second
-	statsEvery      = 5 * time.Second
-	httpStopTimeout = 3 * time.Second
+	connectTimeout   = 10 * time.Second
+	traceStopTimeout = 5 * time.Second
+	flushTimeout     = 10 * time.Second
+	statsEvery       = 5 * time.Second
+	httpStopTimeout  = 3 * time.Second
 )
 
 func main() {
@@ -78,8 +82,30 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	tp, err := telemetry.NewTracerProvider(ctx, log, "simulator", cfg.OTLPEndpoint, cfg.TraceSampleRatio)
+	if err != nil {
+		return err
+	}
+	// Deferred before the producer, so it runs after the final flush: produce
+	// spans end when the broker acknowledges the record.
+	defer func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), traceStopTimeout)
+		defer cancel()
+		if err := tp.Shutdown(stopCtx); err != nil {
+			log.Warn("tracer did not flush cleanly", "error", err)
+		}
+	}()
+
+	// kotel starts a "positions publish" span per record and writes its trace
+	// context into the record headers, so the server can continue the trace.
+	tracer := kotel.NewTracer(
+		kotel.TracerProvider(tp),
+		kotel.KeyFormatter(func(r *kgo.Record) (string, error) { return string(r.Key), nil }),
+	)
+	hooks := kotel.NewKotel(kotel.WithTracer(tracer)).Hooks()
+
 	connectCtx, cancel := context.WithTimeout(ctx, connectTimeout)
-	producer, err := kafka.NewProducer(connectCtx, cfg.KafkaBrokers, cfg.KafkaTopic)
+	producer, err := kafka.NewProducer(connectCtx, cfg.KafkaBrokers, cfg.KafkaTopic, kgo.WithHooks(hooks...))
 	cancel()
 	if err != nil {
 		return err
@@ -88,7 +114,8 @@ func run() error {
 
 	log.Info("simulator starting",
 		"vehicles", *vehicles, "rate_hz", *rate, "interval", interval.String(),
-		"seed", *seed, "brokers", cfg.KafkaBrokers, "topic", cfg.KafkaTopic)
+		"seed", *seed, "brokers", cfg.KafkaBrokers, "topic", cfg.KafkaTopic,
+		"otlp", cfg.OTLPEndpoint, "trace_sample_ratio", cfg.TraceSampleRatio)
 
 	frozen := parseIDs(*freeze)
 	if len(frozen) > 0 {

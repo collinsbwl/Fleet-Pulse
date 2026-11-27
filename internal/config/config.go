@@ -31,6 +31,9 @@ type Config struct {
 	SimVehicles    int           // SIM_VEHICLES: number of simulated vehicles
 	SimInterval    time.Duration // SIM_INTERVAL: time between readings per vehicle
 	SimMetricsAddr string        // SIM_METRICS_ADDR: simulator's /metrics listen address
+
+	OTLPEndpoint     string  // OTLP_ENDPOINT: host:port of the Collector's OTLP/HTTP receiver
+	TraceSampleRatio float64 // TRACE_SAMPLE_RATIO: share of new traces kept, 0 to 1
 }
 
 // Defaults returns the configuration used when no env vars are set.
@@ -45,6 +48,9 @@ func Defaults() Config {
 		SimVehicles:    1000,
 		SimInterval:    time.Second,
 		SimMetricsAddr: ":2112",
+
+		OTLPEndpoint:     "localhost:4318",
+		TraceSampleRatio: 0.05,
 	}
 }
 
@@ -117,6 +123,18 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 
 	if v, ok := get("SIM_METRICS_ADDR"); ok {
 		c.SimMetricsAddr = v
+	}
+	if v, ok := get("OTLP_ENDPOINT"); ok {
+		c.OTLPEndpoint = v
+	}
+	if v, ok := get("TRACE_SAMPLE_RATIO"); ok {
+		r, err := strconv.ParseFloat(v, 64)
+		// Written this way round so NaN, which fails every comparison, is rejected.
+		if err != nil || !(r >= 0 && r <= 1) {
+			errs = append(errs, fmt.Errorf("TRACE_SAMPLE_RATIO=%q: want a number from 0 to 1", v))
+		} else {
+			c.TraceSampleRatio = r
+		}
 	}
 
 	if err := errors.Join(errs...); err != nil {

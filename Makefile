@@ -41,7 +41,7 @@ sim-local: ## Run the simulator on the host instead of in Docker (VEHICLES=n); C
 	go run ./cmd/simulator -vehicles $(VEHICLES)
 
 up: ## Build and start the whole stack: broker, database, server, simulator
-	$(COMPOSE) up -d --wait redpanda postgres console prometheus grafana
+	$(COMPOSE) up -d --wait redpanda postgres console prometheus grafana jaeger otel-collector
 	$(COMPOSE) run --rm redpanda-init
 	$(COMPOSE) up -d --build --wait server simulator
 
