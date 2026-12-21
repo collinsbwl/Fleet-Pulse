@@ -131,3 +131,15 @@ func TestPublishDoesNotKeepTheBatch(t *testing.T) {
 		t.Fatalf("the message must be a snapshot, got %v", got[0])
 	}
 }
+
+func TestRideFields(t *testing.T) {
+	h := &fakeHub{clients: 1}
+	v := pos("nyc-123-v-00001", t0, 40.7)
+	state, battery := "occupied", float32(0)
+	v.RideState, v.BatteryPct = &state, &battery
+	NewPublisher(h, quiet).Publish([]*fleetpulsev1.Position{v})
+	got := decode(t, h.sent[0])[0]
+	if got["ride_state"] != state || got["battery_pct"] != float64(0) {
+		t.Fatal(got)
+	}
+}

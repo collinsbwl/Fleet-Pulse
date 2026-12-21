@@ -39,6 +39,7 @@ func RegisterVehicles(mux *http.ServeMux, src VehicleSource, log *slog.Logger) {
 			out[i] = wire.Vehicle{
 				ID: v.ID, EventTime: v.EventTime.UTC(), Lat: v.Lat, Lon: v.Lon,
 				SpeedKph: v.SpeedKph, FuelPct: v.FuelPct, EngineTempC: v.EngineTempC,
+				RideState: v.RideState, BatteryPct: v.BatteryPct,
 			}
 		}
 		writeJSON(w, http.StatusOK, out)

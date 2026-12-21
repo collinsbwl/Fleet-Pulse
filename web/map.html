@@ -3,161 +3,511 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fleet Pulse</title>
+<title>Fleet map · Fleet Pulse</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
 <link href="https://api.mapbox.com/mapbox-gl-js/v3.33.0/mapbox-gl.css" rel="stylesheet">
 <script src="https://api.mapbox.com/mapbox-gl-js/v3.33.0/mapbox-gl.js"></script>
 <style>
-  html, body { margin: 0; height: 100%; font: 13px system-ui, sans-serif; }
-  #map { position: absolute; inset: 0; }
-  #status {
-    position: absolute; top: 10px; left: 10px; padding: 6px 10px; border-radius: 6px;
-    background: rgba(255, 255, 255, 0.92); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
-  }
-  #status b { font-weight: 600; }
-  #dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #999; }
-  #dot.live { background: #1a9850; }
-  #dot.down { background: #d73027; }
-  #msg { position: absolute; inset: 0; display: none; place-items: center; text-align: center; padding: 24px; }
+:root { color-scheme:dark; --line:#292a2e; --muted:#a1a1aa; --blue:#63acff; --moving:#41d7ad; --stopped:#63acff; --stale:#999fab; }
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; background:#0b0b0d; color:#f5f5f6; font:14px Geist,system-ui,sans-serif; height:100dvh; display:flex; flex-direction:column }
+button,input,select { font:inherit; color:inherit; background:none; border:0; padding:0; min-width:0 }
+button,select { cursor:pointer }
+button:hover,select:hover { background:#232428 }
+:focus-visible { outline:2px solid var(--blue); outline-offset:-2px }
+svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none }
+.flex, header, button, label { display:flex; align-items:center; gap:9px }
+.end { margin-left:auto }
+header { height:60px; flex:none; border-bottom:1px solid var(--line); padding:0 22px; gap:18px; background:#0a0a0b }
+.brand { font-size:19px; font-weight:600; letter-spacing:-.8px; white-space:nowrap }
+.brand svg { width:30px; height:30px; color:var(--blue); stroke-width:2.4 }
+.divider { color:#444; font-size:21px; font-weight:400 }
+#place { color:#dedee1; font-weight:500 }
+#connection,#age { font-size:12px; color:var(--muted); white-space:nowrap }
+#connection { border:1px solid var(--line); border-radius:20px; padding:5px 10px; background:#151517; gap:7px }
+.dot { width:7px; height:7px; border-radius:50%; background:var(--tone,#f1b756); display:inline-block; flex:none }
+.moving,.connected { --tone:var(--moving) }
+.stopped { --tone:var(--stopped) }
+.stale { --tone:var(--stale) }
+main { display:flex; flex:1; min-height:0; position:relative; overflow:hidden }
+aside { width:336px; max-width:100%; background:#0e0e10; display:flex; flex-direction:column; border-right:1px solid var(--line); z-index:2 }
+.overview { padding:20px 18px 16px; border-bottom:1px solid var(--line) }
+h1 { margin:0; font-size:21px; letter-spacing:-.8px; font-weight:600 }
+#count { font:500 12px 'Geist Mono',monospace; background:#222226; padding:3px 7px; border-radius:6px; color:#d4d4d8 }
+.icon { justify-content:center; width:32px; height:32px; border-radius:6px; color:var(--muted) }
+#bar { display:flex; gap:2px; margin:17px 0 10px; height:4px; border-radius:4px; overflow:hidden; background:#252528 }
+#bar i { background:var(--tone) }
+#filters { display:flex; justify-content:space-between; gap:4px }
+#filters button { font-size:12px; color:#bdbdc6; border-radius:5px; gap:5px; padding:5px 2px }
+#filters b { color:white; font-weight:500 }
+#filters [aria-pressed=true] { box-shadow:0 0 0 1px var(--tone); background:#202125 }
+.tools { padding:16px 18px 0 }
+label { background:#18181b; border:1px solid #303035; border-radius:8px; padding:0 10px; height:38px; color:var(--muted) }
+label:focus-within { border-color:var(--blue) }
+input { flex:1; outline:none!important; color:white; font-size:13px }
+input::placeholder { color:#96969f }
+kbd { border:1px solid #3c3c42; border-radius:4px; padding:1px 6px; font-size:11px }
+.meta { font-size:12px; color:var(--muted); height:43px; gap:6px }
+#reset { color:var(--blue); border-radius:4px; padding:3px }
+select { font-size:12px; border-radius:5px; padding:4px; background:#0e0e10 }
+#list { overflow:auto; scrollbar-width:thin; scrollbar-color:#38383e transparent; flex:1; border-top:1px solid var(--line) }
+.row { width:100%; padding:12px 18px; gap:12px; border-bottom:1px solid #212125; text-align:left }
+.row[aria-pressed=true] { background:#122237; box-shadow:inset 3px 0 var(--blue) }
+.car { width:34px; height:34px; border:1px solid #323237; background:#1a1a1d; border-radius:9px; justify-content:center; color:var(--tone) }
+.row strong, #detailID { font:500 14px 'Geist Mono',monospace; letter-spacing:-.4px }
+.row small { display:block; margin-top:3px; color:var(--muted); font-size:12px }
+.speed { font-variant-numeric:tabular-nums; color:#e4e4e7; font-size:13px }
+.speed span { color:var(--muted); font-size:11px }
+#empty { text-align:center; color:var(--muted); padding:30px 10px }
+section { flex:1; min-width:0; position:relative; background:#101822 }
+#map { position:absolute; inset:0 }
+.float { position:absolute; border:1px solid #393c42; border-radius:10px; background:#111215f5; box-shadow:0 3px 14px #0004; padding:4px }
+.float button { color:#eee }
+#open { left:14px; top:14px; font-size:13px; padding:9px 12px }
+#controls { top:14px; right:14px }
+#controls button+button { border-top:1px solid var(--line) }
+#detail { bottom:36px; left:50%; transform:translateX(-50%); width:max-content; max-width:95%; padding:11px 14px; font-size:13px; gap:12px }
+#detailID { font-size:12px; overflow-wrap:anywhere }
+#detailText { color:#bfbfc8; margin-top:4px }
+#msg { max-width:80%; top:50%; left:50%; transform:translate(-50%,-50%); padding:18px; text-align:center }
+#target { width:25px; height:25px; border:2px solid white; box-shadow:0 0 0 5px #459fff55; border-radius:50%; pointer-events:none }
+@media(max-width:760px) {
+  header { height:52px; padding:0 12px; gap:10px }
+  .brand { font-size:16px; gap:5px }
+  .brand svg { width:24px }
+  #place { font-size:12px }
+  #place svg,.divider { display:none }
+  #age { position:absolute; bottom:26px; left:10px; z-index:1; padding:4px 8px; background:#101013e6; border-radius:6px; font-size:11px }
+  aside { position:absolute; inset:0 auto 0 0; width:min(340px,100%); box-shadow:6px 0 22px #0005 }
+  #detail { bottom:62px }
+}
+@media(max-width:400px) { #place {display:none} }
 </style>
+<link rel="stylesheet" href="/operations.css">
 </head>
 <body>
-<div id="map"></div>
-<div id="status"><span id="dot"></span><b id="count">0</b> vehicles · <span id="state">connecting</span></div>
-<div id="msg"></div>
-
+<svg style="display:none" aria-hidden="true">
+  <symbol id="panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></symbol>
+  <symbol id="car" viewBox="0 0 24 24"><path d="m4 11 2-5q.4-1 2-1h8q1.6 0 2 1l2 5M3 10l2 1h14l2-1M4 11l-1 2v5h18v-5l-1-2M5 18v2m14-2v2M6 14h2m8 0h2"/></symbol>
+</svg>
+<header>
+  <div class="flex brand"><svg viewBox="0 0 30 30"><path d="M2 16h6l4-12 6 22 4-12h6"/></svg>Fleet Pulse</div>
+  <span class="divider">/</span>
+  <div class="flex" id="place"><svg viewBox="0 0 24 24"><path d="M20 10q0 5-8 12-8-7-8-12a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><span id="city">Fleet map</span></div>
+  <nav aria-label="Fleet views">
+    <button data-page="overview">Overview</button>
+    <button data-page="map" aria-current="page">Map</button>
+    <button data-page="diagnostics">Diagnostics <span id="badge" hidden></span></button>
+  </nav>
+  <div class="flex end"><span id="age">Waiting for data</span><span class="flex" id="connection" role="status"><i class="dot"></i><span id="state">Connecting</span></span></div>
+</header>
+<main id="mapView">
+  <aside id="sidebar" aria-label="Vehicles">
+    <div class="overview">
+      <div class="flex"><h1>Fleet overview</h1><span id="count">0</span>
+        <button class="icon end" id="close" aria-label="Collapse sidebar"><svg><use href="#panel"/></svg></button>
+      </div>
+      <div id="bar" aria-hidden="true"></div>
+      <div id="filters" aria-label="Filter by movement"></div>
+    </div>
+    <div class="tools">
+      <label><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input id="search" type="search" placeholder="Search vehicle ID" aria-label="Search vehicle ID"><kbd>/</kbd>
+      </label>
+      <div class="flex rideTools" id="rideTools">
+        <select id="ride" aria-label="Filter by ride state"><option value="">All rides</option><option value="idle">Idle</option><option value="to_pickup">To pickup</option><option value="occupied">Occupied</option></select>
+        <select id="battery" aria-label="Filter by battery"><option value="">All batteries</option><option value="80">Below 80%</option><option value="50">Below 50%</option><option value="20">Below 20%</option></select>
+      </div>
+      <div class="flex meta"><span id="results"></span><button id="reset" hidden>Clear</button>
+        <select class="end" id="sort" aria-label="Sort vehicles">
+          <option value="id">Vehicle ID</option><option value="speed">Fastest first</option><option value="battery">Lowest battery</option><option value="old">Oldest first</option>
+        </select>
+      </div>
+    </div>
+    <div id="list"></div>
+    <div id="empty" hidden>No matching vehicles</div>
+  </aside>
+  <section aria-label="Fleet map">
+    <div id="map"></div>
+    <button id="open" class="float" hidden><svg><use href="#panel"/></svg>Vehicles <span id="total"></span></button>
+    <div class="float" id="controls">
+      <button class="icon" id="fit" title="Fit visible vehicles" aria-label="Fit visible vehicles"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></button>
+      <button class="icon" id="plus" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></svg></button>
+      <button class="icon" id="minus" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M4 12h16"/></svg></button>
+    </div>
+    <div class="float" id="detail" hidden>
+      <div class="flex"><strong id="shortID"></strong><button class="icon end" id="dismiss" aria-label="Deselect vehicle">✕</button></div>
+      <div id="detailID"></div>
+      <div class="flex" id="detailText"></div>
+      <div class="flex batteryLabel"><span id="rideName"></span><b class="end" id="charge"></b></div>
+      <progress id="chargeBar" max="100" aria-label="Battery level"></progress>
+      <div id="batteryHistory"></div>
+      <div id="coordinates"></div>
+      <div id="diagnosis"></div>
+      <button id="follow" aria-pressed="false">Follow vehicle</button>
+    </div>
+    <div id="msg" class="float" role="alert" hidden></div>
+  </section>
+</main>
+<div id="reports" hidden>
+  <div class="page">
+    <div class="flex"><h1 id="pageTitle"></h1><button id="refresh" class="end">Refresh</button></div>
+    <div id="period"></div>
+    <div id="health"></div>
+    <div id="content"></div>
+  </div>
+</div>
+<template id="row">
+  <button class="row">
+    <span class="flex car"><svg><use href="#car"/></svg></span>
+    <span><strong></strong><small></small></span>
+    <span class="speed end"><b></b> <span>km/h</span><small></small></span>
+  </button>
+</template>
+<script src="/motion.js"></script>
 <script>
-(async () => {
-  const $ = (id) => document.getElementById(id);
-  const fail = (text) => { const m = $('msg'); m.textContent = text; m.style.display = 'grid'; };
+const motion = new FleetMotion();
+const $ = id => document.getElementById(id);
+const mobile = matchMedia('(max-width:760px)');
+const london = [[-0.51,51.28],[0.33,51.69]];
+const manhattan = [[-74.025,40.695],[-73.91,40.885]];
+const runOf = id => id.match(/^nyc-\d+-/)?.[0] || '';
+const vehicles = new Map();
+const rows = new Map();
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+const states = ['moving','stopped','stale'];
+const title = s => s[0].toUpperCase() + s.slice(1);
+const age = ms => ms < 60000 ? Math.max(0, Math.floor(ms/1000))+'s' :
+  ms < 3600000 ? Math.floor(ms/60000)+'m' : Math.floor(ms/3600000)+'h';
+let map, source, marker, activeRun, selected, group, filter;
+let newest = -Infinity, visible = [], dirty = true;
 
-  // The token comes from the server's environment, never from this file.
-  let token = '';
-  try {
-    token = (await (await fetch('/config')).json()).mapbox_token || '';
-  } catch (e) {
-    console.error('loading /config failed', e);
+function sidebar(show) {
+  $('sidebar').hidden = !show;
+  $('open').hidden = show;
+  map?.resize();
+}
+$('open').onclick = () => sidebar(true);
+$('close').onclick = () => sidebar(false);
+sidebar(!mobile.matches);
+mobile.onchange = () => sidebar(!mobile.matches);
+
+function deselect() {
+  following = false;
+  selected = null;
+  marker?.remove();
+  $('detail').hidden = true;
+}
+function selectVehicle(id) {
+  following = false;
+  selected = id;
+  const v = vehicles.get(id);
+  if (mobile.matches) sidebar(false);
+  render();
+  map?.easeTo({center:motion.position(v,Date.now()),offset:inspectionOffset(),zoom:Math.max(14,map.getZoom()),duration:450});
+}
+$('dismiss').onclick = () => { deselect(); render(); };
+function clearFilters() {
+  group = filter = null;
+  $('ride').value = $('battery').value = '';
+  dirty = true;
+  $('search').value = '';
+  $('list').scrollTop = 0;
+}
+$('reset').onclick = () => { clearFilters(); render(); fit(); };
+$('search').oninput = () => { group = null; $('list').scrollTop = 0; render(); };
+$('sort').onchange = () => { $('list').scrollTop = 0; render(); };
+document.addEventListener('keydown', e => {
+  if (page !== "map") return;
+  if (e.key === '/' && e.target !== $('search') && !e.metaKey && !e.ctrlKey) {
+    e.preventDefault();
+    sidebar(true);
+    $('search').focus();
   }
-  if (!token) { fail('No Mapbox token. Set MAPBOX_TOKEN in .env, then restart the server.'); return; }
+  if (e.key === 'Escape') {
+    clearFilters();
+    deselect();
+    $('search').blur();
+    render();
+  }
+});
 
-  mapboxgl.accessToken = token;
-  // Snapshot history can contain multiple runs. Follow the newest fleet.
-  const london = [[-0.51, 51.28], [0.33, 51.69]];
-  const manhattan = [[-74.025, 40.695], [-73.91, 40.885]];
-  const map = new mapboxgl.Map({
-    container: 'map',
-    style: 'mapbox://styles/mapbox/streets-v12',
-    bounds: london,
-  });
-
-  // Latest reading per vehicle, keyed by id. Redelivered or older readings lose.
-  const vehicles = new Map();
-  let dirty = false;
-
-  const runOf = (id) => id.match(/^nyc-\d+-/)?.[0] || '';
-  let activeRun = '';
-  let newest = -Infinity;
-  const merge = (list) => {
-    let run = activeRun;
-    for (const v of list) {
-      const at = Date.parse(v.event_time);
-      if (at > newest) {
-        newest = at;
-        run = runOf(v.id);
-      }
-    }
-    if (run !== activeRun) {
-      activeRun = run;
-      vehicles.clear();
-      map.fitBounds(run ? manhattan : london, { duration: 0 });
-    }
-    for (const v of list) {
-      if (runOf(v.id) !== activeRun) continue;
-      const old = vehicles.get(v.id);
-      if (!old || Date.parse(v.event_time) >= Date.parse(old.event_time)) vehicles.set(v.id, v);
-    }
-    dirty = true;
+for (const state of states) {
+  const button = document.createElement('button');
+  button.className = state;
+  button.innerHTML = '<i class="dot"></i>'+title(state)+' <b>0</b>';
+  button.title = state === 'stale' ? 'No reading for over 60 seconds' : 'Filter '+state+' vehicles';
+  button.onclick = () => {
+    group = null;
+    filter = filter === state ? null : state;
+    $('list').scrollTop = 0;
+    render();
   };
+  $('filters').append(button);
+  const segment = document.createElement('i');
+  segment.className = state;
+  $('bar').append(segment);
+}
 
-  // A vehicle silent for longer than this is drawn grey.
-  const STALE_MS = 60 * 1000;
+// The snapshot can contain old runs. Only the newest fleet owns the view.
+function merge(list, snapshot = false) {
+  const now = Date.now();
+  if (snapshot) motion.tracks.clear();
+  let run = activeRun;
+  for (const v of list) {
+    v.at = Date.parse(v.event_time);
+    if (v.at > newest) {
+      newest = v.at;
+      run = runOf(v.id);
+    }
+  }
+  if (run !== activeRun) {
+    activeRun = run;
+    resetReport();
+    vehicles.clear();
+    motion.tracks.clear();
+    rows.clear();
+    deselect();
+    clearFilters();
+    $('city').textContent = run ? 'Manhattan, NY' : 'London, UK';
+    map?.fitBounds(run ? manhattan : london,{duration:0});
+  }
+  for (const v of list) {
+    if (runOf(v.id) !== activeRun) continue;
+    const old = vehicles.get(v.id);
+    if (old && v.at <= old.at) continue;
+    if (old && !snapshot) motion.update(old,v,now);
+    vehicles.set(v.id,v);
+  }
+  dirty = true;
+  scheduleFrame();
+}
 
-  const toGeoJSON = () => {
-    const now = Date.now();
+function updateRow(v, index) {
+  let row = rows.get(v.id);
+  if (!row) {
+    row = $('row').content.firstElementChild.cloneNode(true);
+    row.querySelector('strong').textContent = v.id.slice(activeRun.length);
+    row.title = v.id;
+    row.onclick = () => selectVehicle(v.id);
+    rows.set(v.id,row);
+  }
+  if (!row.classList.contains(v.status)) row.className = 'row '+v.status;
+  const pressed = String(selected === v.id);
+  if (row.getAttribute('aria-pressed') !== pressed) row.setAttribute('aria-pressed',pressed);
+  setText(row.querySelector('small'),rideLabel(v)+' · '+age(Date.now()-v.at)+' ago');
+  setText(row.querySelector('b'),String(Math.round(v.speed_kph)));
+  setText(row.querySelector('.speed small'),v.battery_pct == null ? '' : v.battery_pct.toFixed(1)+'%');
+  row.classList.toggle("flagged", flagged.has(v.id));
+  const current = $('list').children[index];
+  if (current !== row) $('list').insertBefore(row,current || null);
+}
+
+function render() {
+  const now = Date.now();
+  const counts = {moving:0,stopped:0,stale:0};
+  const query = $('search').value.trim().toLowerCase();
+  visible = [];
+  for (const v of vehicles.values()) {
+    const status = now-v.at > 60000 ? 'stale' : v.speed_kph > 0 ? 'moving' : 'stopped';
+    if (v.status !== status) dirty = true;
+    v.status = status;
+    counts[status]++;
+    if (filter && status !== filter || group && !group.has(v.id)) continue;
+    if ($('ride').value && v.ride_state !== $('ride').value) continue;
+    if ($('battery').value && !(v.battery_pct != null && v.battery_pct < Number($('battery').value))) continue;
+    if (query && !v.id.slice(activeRun.length).toLowerCase().includes(query) &&
+        !(query.startsWith('nyc-') && v.id.startsWith(query))) continue;
+    visible.push(v);
+  }
+  const sort = $('sort').value;
+  visible.sort((a,b) => (sort === 'battery' ? (a.battery_pct ?? 101)-(b.battery_pct ?? 101) : sort === 'old' ? a.at-b.at : sort === 'speed' ? b.speed_kph-a.speed_kph : 0)
+    || a.id.localeCompare(b.id));
+  $('age').textContent = vehicles.size ? 'Last reading '+age(now-newest)+' ago' : 'Waiting for data';
+  $('count').textContent = $('total').textContent = vehicles.size;
+  states.forEach((s,i) => {
+    const button = $('filters').children[i];
+    button.setAttribute('aria-pressed',filter === s);
+    button.querySelector('b').textContent = counts[s];
+    const segment = $('bar').children[i];
+    segment.hidden = !counts[s];
+    segment.style.flex = counts[s];
+  });
+  $('results').textContent = group ? visible.length+' in group' : visible.length+(visible.length === 1 ? ' vehicle' : ' vehicles');
+  $('rideTools').hidden = !activeRun;
+  $('reset').hidden = !(group || query || filter || $('ride').value || $('battery').value);
+  $('empty').hidden = !!visible.length;
+  $('empty').textContent = vehicles.size ? 'No matching vehicles' : 'Waiting for vehicles…';
+  visible.forEach(updateRow);
+  while ($('list').children.length > visible.length) $('list').lastChild.remove();
+
+  const v = vehicles.get(selected);
+  if (v && visible.includes(v)) {
+    $('detail').hidden = false;
+    $('detailID').textContent = v.id;
+    $('detailText').textContent = title(v.status)+' · '+Math.round(v.speed_kph)+' km/h · '+age(now-v.at)+' ago';
+    inspectCar(v);
+  } else deselect();
+
+  if (query !== lastQuery || filter !== lastFilter || group !== lastGroup) dirty = true;
+  lastQuery = query;
+  lastFilter = filter;
+  lastGroup = group;
+  if (dirty || selected) scheduleFrame();
+  dirty = false;
+}
+let lastQuery,lastFilter,lastGroup;
+
+// Keep list updates at 1 Hz. Only the map, selection ring and follow camera
+// need intermediate frames. Bound work on the clustered GeoJSON source.
+let frame = 0, lastPaint = 0;
+function scheduleFrame() {
+  if (!frame && source && page === 'map') frame = requestAnimationFrame(paintFleet);
+}
+
+function paintFleet(time) {
+  frame = 0;
+  if (page !== 'map') return;
+  if (time - lastPaint < 1000/30 - 1) {
+    scheduleFrame();
+    return;
+  }
+  lastPaint = time;
+  const now = Date.now();
+  const features = visible.map(row => {
+    const v = vehicles.get(row.id) || row;
+    const coordinates = motion.position(v,now);
+    if (selected === v.id) {
+      marker.setLngLat(coordinates);
+      if (!marker.getElement().isConnected) marker.addTo(map);
+      if (following) map.easeTo({center:coordinates,offset:inspectionOffset(),duration:0});
+    }
     return {
-      type: 'FeatureCollection',
-      features: Array.from(vehicles.values(), (v) => ({
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: [v.lon, v.lat] },
-        properties: {
-          id: v.id, speed_kph: v.speed_kph, fuel_pct: v.fuel_pct,
-          stale: now - Date.parse(v.event_time) > STALE_MS,
-        },
-      })),
+      type:'Feature',geometry:{type:'Point',coordinates},
+      properties:{id:v.id,status:row.status,flag:flagged.has(v.id) ? 1 : 0}
     };
-  };
-
-  // Redraw at most once per frame, however many messages arrived. A silent
-  // vehicle sends nothing to trigger a redraw, so also redraw every 5 s to age it.
-  let lastDraw = 0;
-  const draw = (t) => {
-    if (dirty || t - lastDraw > 5000) {
-      dirty = false;
-      lastDraw = t;
-      map.getSource('vehicles').setData(toGeoJSON());
-      $('count').textContent = vehicles.size;
-    }
-    requestAnimationFrame(draw);
-  };
-
-  const setState = (text, cls) => { $('state').textContent = text; $('dot').className = cls; };
-
-  async function loadSnapshot() {
-    const res = await fetch('/vehicles');
-    if (!res.ok) throw new Error('GET /vehicles ' + res.status);
-    merge(await res.json());
-  }
-
-  // Snapshot first, then the socket, so a reconnect cannot miss updates.
-  let retry = 0;
-  async function connect() {
-    try {
-      await loadSnapshot();
-    } catch (e) {
-      console.error(e);
-      return schedule();
-    }
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(proto + '//' + location.host + '/ws');
-    ws.onopen = () => { retry = 0; setState('live', 'live'); };
-    ws.onmessage = (e) => merge(JSON.parse(e.data));
-    ws.onclose = () => { setState('reconnecting', 'down'); schedule(); };
-  }
-  function schedule() {
-    const wait = Math.min(1000 * 2 ** retry++, 10000);
-    setTimeout(connect, wait);
-  }
-
-  map.on('load', () => {
-    map.addSource('vehicles', { type: 'geojson', data: toGeoJSON() });
-    map.addLayer({
-      id: 'vehicles',
-      type: 'circle',
-      source: 'vehicles',
-      paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], 8, 2, 14, 6],
-        'circle-color': ['case', ['get', 'stale'], '#9ca3af', '#2563eb'],
-        'circle-stroke-color': '#fff',
-        'circle-stroke-width': 0.5,
-      },
-    });
-    map.on('click', 'vehicles', (e) => {
-      const v = e.features[0];
-      new mapboxgl.Popup().setLngLat(e.lngLat).setText(v.properties.id).addTo(map);
-    });
-    requestAnimationFrame(draw);
-    connect();
   });
-})();
+  source.setData({type:'FeatureCollection',features});
+  if (visible.some(v => motion.tracks.has(v.id))) scheduleFrame();
+}
+
+function fit() {
+  if (!map) return;
+  following = false;
+  const bounds = new mapboxgl.LngLatBounds();
+  for (const v of visible) bounds.extend([v.lon,v.lat]);
+  map.fitBounds(visible.length ? bounds : activeRun ? manhattan : london,
+    {padding:Math.min(58,$('map').clientWidth/5,$('map').clientHeight/5),maxZoom:15,duration:450});
+}
+$('fit').onclick = fit;
+$('plus').onclick = () => map?.zoomIn();
+$('minus').onclick = () => map?.zoomOut();
+
+function setupLayers() {
+  // Keep the shoreline visible without competing with vehicle markers.
+  if (map.getLayer('water')?.type === 'fill') map.setPaintProperty('water','fill-color','#0b1a27');
+  map.addSource('fleet',{type:'geojson',data:{type:'FeatureCollection',features:[]},
+    cluster:true,clusterRadius:32,maxzoom:22,clusterMaxZoom:21,
+    clusterProperties:{flags:['+', ['get','flag']],fresh:['+', ['case',['==',['get','status'],'stale'],0,1]]}});
+  source = map.getSource('fleet');
+  const clustered = ['has','point_count'];
+  const dotColor = ['match',['get','status'],'moving','#41d7ad','stopped','#63acff','#999fab'];
+  map.addLayer({id:'groups',type:'circle',source:'fleet',filter:clustered,paint:{
+    'circle-radius':['step',['get','point_count'],14,10,17,100,21],
+    'circle-color':['case',['>', ['get','fresh'],0],'#163456','#303741'],
+    'circle-stroke-width':1.6,
+    'circle-stroke-color':['case',['>', ['get','flags'],0],'#ffb467',['>', ['get','fresh'],0],'#75b7ff','#abb4c1']
+  }});
+  map.addLayer({id:'numbers',type:'symbol',source:'fleet',filter:clustered,layout:{
+    'text-field':['get','point_count_abbreviated'],'text-size':12,'text-allow-overlap':true,
+    'text-font':['DIN Offc Pro Medium','Arial Unicode MS Bold']
+  },paint:{'text-color':'#fff'}});
+  map.addLayer({id:'cars',type:'circle',source:'fleet',filter:['!',clustered],paint:{
+    'circle-radius':['interpolate',['linear'],['zoom'],8,4,14,7],
+    'circle-color':['case',['==',['get','flag'],1],'#ffb467',dotColor],'circle-stroke-color':'#10141b','circle-stroke-width':1.5
+  }});
+  // List every car in a group, even if their coordinates are identical.
+  map.on('dragstart',() => { following = false; });
+  map.on('click','groups',e => {
+    const p = e.features[0].properties;
+    source.getClusterLeaves(p.cluster_id,p.point_count,0,(err,leaves) => {
+      if (err) return;
+      clearFilters();
+      deselect();
+      group = new Set(leaves.map(f => f.properties.id));
+      sidebar(true);
+      render();
+      fit();
+    });
+  });
+  map.on('click','cars',e => {
+    const id = e.features[0].properties.id;
+    if (!vehicles.has(id)) return;
+    selectVehicle(id);
+    rows.get(id)?.scrollIntoView({block:'nearest'});
+  });
+  for (const layer of ['cars','groups']) {
+    map.on('mouseenter',layer,() => map.getCanvas().style.cursor='pointer');
+    map.on('mouseleave',layer,() => map.getCanvas().style.cursor='');
+  }
+  dirty = true;
+  render();
+}
+
+async function initMap() {
+  try {
+    const token = (await (await fetch('/config')).json()).mapbox_token;
+    if (!token) throw new Error('Set MAPBOX_TOKEN in .env and restart the server.');
+    map = new mapboxgl.Map({container:'map',accessToken:token,style:'mapbox://styles/mapbox/dark-v11',
+      bounds:activeRun ? manhattan : london,maxZoom:21,attributionControl:true});
+    const target = document.createElement('div');
+    target.id = 'target';
+    marker = new mapboxgl.Marker({element:target});
+    map.on('load',setupLayers);
+    map.on('error',e => {
+      if (!source) {
+        $('msg').textContent = 'Map unavailable. Check the Mapbox token and network.';
+        $('msg').hidden = false;
+      }
+    });
+    map.on('load',() => $('msg').hidden = true);
+  } catch (err) {
+    $('msg').textContent = err.message;
+    $('msg').hidden = false;
+  }
+}
+
+let retry = 0;
+function reconnect() {
+  $('state').textContent = 'Reconnecting';
+  $('connection').classList.remove('connected');
+  setTimeout(connect,Math.min(1000*2**retry++,10000));
+}
+async function connect() {
+  try {
+    const res = await fetch('/vehicles');
+    if (!res.ok) throw new Error('GET /vehicles '+res.status);
+    merge(await res.json(),true);
+    render();
+    const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(protocol+'//'+location.host+'/ws');
+    ws.onopen = () => {
+      retry = 0;
+      $('state').textContent = 'Connected';
+      $('connection').classList.add('connected');
+    };
+    ws.onmessage = e => merge(JSON.parse(e.data));
+    ws.onclose = reconnect;
+  } catch (err) {
+    console.error(err);
+    reconnect();
+  }
+}
+
 </script>
+<script src="/operations.js"></script>
 </body>
 </html>

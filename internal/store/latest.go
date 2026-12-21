@@ -14,6 +14,8 @@ type Vehicle struct {
 	SpeedKph    float32
 	FuelPct     float32
 	EngineTempC float32
+	RideState   *string
+	BatteryPct  *float32
 }
 
 // Latest returns every vehicle's most recent reading, ordered by ID so the
@@ -21,8 +23,10 @@ type Vehicle struct {
 // are no vehicles. It is the map's first load, before WebSocket updates take over.
 func (s *Store) Latest(ctx context.Context) ([]Vehicle, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT vehicle_id, event_ts, lat, lon, speed_kph, fuel_pct, engine_temp_c
-		FROM vehicles_latest
+		SELECT vehicle_id, event_ts, v.lat, v.lon, v.speed_kph, v.fuel_pct, v.engine_temp_c,
+               h.ride_state, h.battery_pct
+        FROM vehicles_latest v
+        LEFT JOIN positions_history h USING (vehicle_id, event_ts)
 		ORDER BY vehicle_id`)
 	if err != nil {
 		return nil, fmt.Errorf("querying vehicles_latest: %w", err)
@@ -32,7 +36,7 @@ func (s *Store) Latest(ctx context.Context) ([]Vehicle, error) {
 	vehicles := []Vehicle{}
 	for rows.Next() {
 		var v Vehicle
-		if err := rows.Scan(&v.ID, &v.EventTime, &v.Lat, &v.Lon, &v.SpeedKph, &v.FuelPct, &v.EngineTempC); err != nil {
+		if err := rows.Scan(&v.ID, &v.EventTime, &v.Lat, &v.Lon, &v.SpeedKph, &v.FuelPct, &v.EngineTempC, &v.RideState, &v.BatteryPct); err != nil {
 			return nil, fmt.Errorf("reading a vehicles_latest row: %w", err)
 		}
 		v.EventTime = v.EventTime.UTC()

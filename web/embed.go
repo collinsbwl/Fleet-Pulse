@@ -5,5 +5,5 @@ import "embed"
 
 // Files contains map.html.
 //
-//go:embed map.html
+//go:embed map.html motion.js operations.js operations.css
 var Files embed.FS

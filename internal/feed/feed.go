@@ -63,6 +63,7 @@ func newest(positions []*fleetpulsev1.Position) []wire.Vehicle {
 			SpeedKph:    p.GetSpeedKph(),
 			FuelPct:     p.GetFuelPct(),
 			EngineTempC: p.GetEngineTempC(),
+			RideState:   p.RideState, BatteryPct: p.BatteryPct,
 		}
 		if i, seen := index[v.ID]; seen {
 			if !v.EventTime.Before(out[i].EventTime) {

@@ -1,0 +1,74 @@
+nav { display:flex; height:100%; gap:18px; margin-left:12px }
+nav button { position:relative; color:var(--muted); font-size:14px; font-weight:500 }
+nav button:hover { background:none; color:white }
+nav [aria-current] { color:white }
+nav [aria-current]::after { content:""; position:absolute; inset:auto 0 0; height:2px; background:white }
+#badge { color:#ffbd78; font-size:12px }
+.rideTools { margin-top:12px }
+.rideTools select { flex:1; border:1px solid var(--line); padding:6px; color:#dedee4 }
+.speed { text-align:right }
+#detail { top:15px; right:68px; bottom:auto; left:auto; transform:none; width:282px; padding:14px 17px; max-height:90%; overflow:auto }
+#shortID { font:500 17px 'Geist Mono',monospace }
+#detailID,#coordinates,#period,#batteryHistory { color:var(--muted); font-size:12px }
+#detailText { margin-top:14px }
+#coordinates { margin:12px 0; font-variant-numeric:tabular-nums }
+.batteryLabel { margin:14px 0 6px }
+progress { width:100%; height:6px; border:none; border-radius:4px; display:block; margin-bottom:14px; accent-color:var(--moving) }
+progress[hidden] { display:none }
+progress::-webkit-progress-bar { background:#34353a; border-radius:4px }
+progress::-webkit-progress-value { background:var(--moving); border-radius:4px }
+#batteryHistory svg { width:100%; height:42px; display:block; margin-top:6px; stroke:var(--moving) }
+#diagnosis { border-top:1px solid var(--line); padding:12px 0; font-size:12px; color:#ccc }
+#follow,#refresh,.inspect { border:1px solid #393940; background:#202024; border-radius:7px; padding:8px 12px; font-size:13px }
+#follow { width:100%; justify-content:center }
+#follow[aria-pressed=true],.inspect:hover,#refresh:hover,#follow:hover { background:#213957; color:white }
+#reports { flex:1; overflow:auto }
+.page { max-width:1150px; padding:36px 32px; margin:auto }
+.page h1 { font-size:28px; letter-spacing:-1px }
+.page h2 { font-weight:500; font-size:16px; letter-spacing:-.3px; margin:0 0 12px }
+.page p,#period { color:var(--muted); line-height:1.6; margin:6px 0 20px; overflow-wrap:anywhere }
+.cards { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px }
+.card,.panel { border:1px solid var(--line); border-radius:12px; background:#121215; padding:19px; min-width:0 }
+.panel { margin-bottom:16px }
+.card { color:#c2c2c9; font-size:13px }
+.card strong { display:block; color:#fafafa; font-size:30px; font-weight:500; letter-spacing:-1.3px; margin:10px 0 4px; line-height:1.1 }
+.card small,.axis,.legend,.secondary { color:var(--muted); font-size:12px }
+.bars { display:flex; align-items:stretch; height:180px; gap:4px; margin:22px 0 8px; background:repeating-linear-gradient(to top,#2a2b30 0 1px,transparent 1px 25%) }
+.column { flex:1; display:flex; flex-direction:column-reverse; gap:0 }
+.column i { background:var(--tone) }
+.column:hover { opacity:.75 }
+.axis,.legend,#health { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap }
+.legend,#health { justify-content:flex-start; gap:18px }
+.legend span,#health span { display:flex; align-items:center; gap:6px }
+#health { margin-bottom:20px; font-size:13px }
+#health:empty { display:none }
+.pickup { --tone:#b5a0ff }
+.alert { --tone:#ffb467; color:#ffbd78!important }
+.inspection { display:flex; align-items:center; gap:12px; border-top:1px solid var(--line); padding:13px 0; text-align:left; width:100% }
+.inspection span { min-width:0; line-height:1.6; overflow-wrap:anywhere }
+.inspection b { font-weight:500 }
+.inspection small { display:block; color:var(--muted) }
+.inspection .inspect { margin-left:auto; flex:none }
+.page strong,.inspection { font-variant-numeric:tabular-nums }
+@media(max-width:980px) {
+  header { flex-wrap:wrap; height:auto; gap:8px 14px; padding-top:10px }
+  nav { width:100%; order:3; height:38px; margin:0; gap:24px }
+  .cards { grid-template-columns:1fr 1fr }
+  .card strong { font-size:25px }
+}
+@media(max-width:760px) {
+  header { padding-bottom:0 }
+  body:has(#mapView[hidden]) #age { display:none }
+  #detail { top:auto; bottom:58px; left:50%; transform:translateX(-50%); width:94%; max-height:45%; padding:10px 15px }
+  #detailText,.batteryLabel,#coordinates { margin:6px 0 }
+  #detailID { font-size:11px }
+  .page { padding:20px 14px }
+  .page h1 { font-size:23px }
+  .card,.panel { padding:13px }
+  .card strong { font-size:23px }
+  .cards,.bars { gap:6px }
+  .bars { gap:2px; height:130px }
+  .legend { gap:10px }
+  #health { gap:8px 12px }
+}
+.row.flagged .car { color:#ffb467; border-color:#a66a31 }

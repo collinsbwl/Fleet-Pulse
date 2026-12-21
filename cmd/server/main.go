@@ -117,6 +117,7 @@ func run() error {
 	httpMetrics := telemetry.NewHTTP(reg)
 	mux.Handle("GET /metrics", telemetry.MetricsHandler(reg))
 	httpapi.RegisterVehicles(mux, db, log)
+	httpapi.RegisterFleet(mux, db, log)
 	hub := ws.NewHub(log, ws.Options{Metrics: httpMetrics})
 	telemetry.RegisterHub(reg, hub.Clients, hub.Dropped)
 	telemetry.RegisterLag(reg, log, consumer.Lag)

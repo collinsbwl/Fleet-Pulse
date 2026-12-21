@@ -11,6 +11,9 @@ import (
 // in the repo or the page source. Only a public pk. token belongs here.
 func RegisterStatic(mux *http.ServeMux, files fs.FS, mapboxToken string) {
 	page := http.FileServerFS(files)
+	mux.Handle("GET /motion.js", page)
+	mux.Handle("GET /operations.js", page)
+	mux.Handle("GET /operations.css", page)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		r.URL.Path = "/map.html"
 		w.Header().Set("Cache-Control", "no-cache")

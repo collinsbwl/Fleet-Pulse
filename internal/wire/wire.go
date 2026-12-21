@@ -13,4 +13,6 @@ type Vehicle struct {
 	SpeedKph    float32   `json:"speed_kph"`
 	FuelPct     float32   `json:"fuel_pct"`
 	EngineTempC float32   `json:"engine_temp_c"`
+	RideState   *string   `json:"ride_state,omitempty"`
+	BatteryPct  *float32  `json:"battery_pct,omitempty"`
 }
