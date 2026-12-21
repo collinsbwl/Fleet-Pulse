@@ -15,7 +15,7 @@ export VEHICLES
 PROMTOOL := docker run --rm -v "$(CURDIR)/deploy/prometheus:/prometheus-config:ro" \
 	-w /prometheus-config/rules --entrypoint promtool prom/prometheus:v3.5.0
 
-.PHONY: help build test fmt check test-rules proto sim sim-local sim-robotaxi up down topics logs psql \
+.PHONY: help build test fmt check test-rules proto sim sim-local sim-robotaxi fleet-report up down topics logs psql \
 	drill-dry drill-consumer drill-postgres drill-redpanda drill-latency
 
 help: ## Show available targets
@@ -56,6 +56,16 @@ sim-robotaxi: ## Replay NYC demand locally at 1 Hz (VEHICLES, SEED, TICKS)
 	@test -s tmp/nyc/requests.csv || { echo "Generate tmp/nyc/requests.csv with T38 first"; exit 1; }
 	$(COMPOSE) stop simulator
 	go run ./cmd/simulator -robotaxi tmp/nyc/requests.csv -vehicles $(VEHICLES) -seed $(SEED) -ticks $(TICKS)
+
+fleet-report: export RUN_ID := $(RUN_ID)
+fleet-report: ## Summarize one NYC replay (RUN_ID=nyc-...)
+	@set -eu; \
+	printf '%s\n' "$$RUN_ID" | grep -Eq '^nyc-[0-9]+$$' || { echo "Usage: make fleet-report RUN_ID=nyc-<digits>" >&2; exit 1; }; \
+	test -f "tmp/$$RUN_ID.json" || { echo "Missing tmp/$$RUN_ID.json" >&2; exit 1; }; \
+	rows=$$(mktemp); trap 'rm -f "$$rows"' EXIT; \
+	$(COMPOSE) exec -T postgres psql -Xq -U fleet -d fleet -v ON_ERROR_STOP=1 \
+		-v run_id="$$RUN_ID" < scripts/fleet.sql > "$$rows"; \
+	python3 scripts/fleet_report.py "tmp/$$RUN_ID.json" < "$$rows"
 
 up: ## Build and start the whole stack: broker, database, server, simulator
 	$(COMPOSE) up -d --wait redpanda postgres console alertmanager prometheus grafana jaeger otel-collector
