@@ -389,3 +389,25 @@ func TestLatestRespectsContext(t *testing.T) {
 		t.Fatal("want an error for a cancelled context")
 	}
 }
+
+func TestMixedRideHistory(t *testing.T) {
+	s, prefix := testStore(t)
+	state, battery := "occupied", float32(0)
+	ride, legacy := pos(prefix+"ride", t0, 40.75), pos(prefix+"legacy", t0, 51.5)
+	ride.RideState, ride.BatteryPct = &state, &battery
+	rows := []*fleetpulsev1.Position{ride, legacy}
+	if err := s.WriteBatch(t.Context(), rows); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range rows {
+		t.Run(p.VehicleId, func(t *testing.T) {
+			var matches bool
+			err := s.pool.QueryRow(t.Context(), `SELECT ride_state IS NOT DISTINCT FROM $2::text
+ AND battery_pct IS NOT DISTINCT FROM $3::real AND fuel_pct=$4
+ FROM positions_history WHERE vehicle_id=$1`, p.VehicleId, p.RideState, p.BatteryPct, p.FuelPct).Scan(&matches)
+			if err != nil || !matches {
+				t.Fatalf("history match=%v err=%v", matches, err)
+			}
+		})
+	}
+}

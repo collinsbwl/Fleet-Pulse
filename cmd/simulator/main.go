@@ -66,7 +66,12 @@ func run() error {
 	rate := flag.Float64("rate", 1/cfg.SimInterval.Seconds(), "readings per second, per vehicle")
 	seed := flag.Uint64("seed", 0, "random seed for the fleet (0 picks one from the clock)")
 	freeze := flag.String("freeze", "", "comma-separated vehicle IDs that never report, to test stale-vehicle display")
+	demand := flag.String("robotaxi", "", "T38 request CSV for one-second NYC replay")
+	ticks := flag.Int("ticks", 3600, "number of robotaxi seconds to replay")
 	flag.Parse()
+	if *demand != "" && (*ticks < 1 || *rate != 1 || *freeze != "") {
+		return errors.New("robotaxi mode requires positive ticks, 1 Hz and no legacy freeze list")
+	}
 
 	if *vehicles < 1 {
 		return fmt.Errorf("-vehicles must be at least 1, got %d", *vehicles)
@@ -145,6 +150,9 @@ func run() error {
 			log.Warn("metrics listener did not stop cleanly", "error", err)
 		}
 	}()
+	if *demand != "" {
+		return runRobotaxi(ctx, producer, &stats, *demand, *vehicles, *seed, *ticks)
+	}
 	for _, v := range sim.NewFleet(*vehicles, sim.London, *seed) {
 		if frozen[v.ID] {
 			continue

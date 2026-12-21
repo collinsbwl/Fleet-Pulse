@@ -24,6 +24,8 @@ CREATE TABLE positions_history (
     speed_kph     real             NOT NULL,
     fuel_pct      real             NOT NULL,
     engine_temp_c real             NOT NULL,
+    ride_state    text,
+    battery_pct   real,
     ingested_at   timestamptz      NOT NULL DEFAULT now(),
     PRIMARY KEY (vehicle_id, event_ts)
 );

@@ -40,19 +40,38 @@
   if (!token) { fail('No Mapbox token. Set MAPBOX_TOKEN in .env, then restart the server.'); return; }
 
   mapboxgl.accessToken = token;
-  // London bounding box used by the simulator.
+  // Snapshot history can contain multiple runs. Follow the newest fleet.
+  const london = [[-0.51, 51.28], [0.33, 51.69]];
+  const manhattan = [[-74.025, 40.695], [-73.91, 40.885]];
   const map = new mapboxgl.Map({
     container: 'map',
     style: 'mapbox://styles/mapbox/streets-v12',
-    bounds: [[-0.51, 51.28], [0.33, 51.69]],
+    bounds: london,
   });
 
   // Latest reading per vehicle, keyed by id. Redelivered or older readings lose.
   const vehicles = new Map();
   let dirty = false;
 
+  const runOf = (id) => id.match(/^nyc-\d+-/)?.[0] || '';
+  let activeRun = '';
+  let newest = -Infinity;
   const merge = (list) => {
+    let run = activeRun;
     for (const v of list) {
+      const at = Date.parse(v.event_time);
+      if (at > newest) {
+        newest = at;
+        run = runOf(v.id);
+      }
+    }
+    if (run !== activeRun) {
+      activeRun = run;
+      vehicles.clear();
+      map.fitBounds(run ? manhattan : london, { duration: 0 });
+    }
+    for (const v of list) {
+      if (runOf(v.id) !== activeRun) continue;
       const old = vehicles.get(v.id);
       if (!old || Date.parse(v.event_time) >= Date.parse(old.event_time)) vehicles.set(v.id, v);
     }
@@ -130,6 +149,10 @@
         'circle-stroke-color': '#fff',
         'circle-stroke-width': 0.5,
       },
+    });
+    map.on('click', 'vehicles', (e) => {
+      const v = e.features[0];
+      new mapboxgl.Popup().setLngLat(e.lngLat).setText(v.properties.id).addTo(map);
     });
     requestAnimationFrame(draw);
     connect();

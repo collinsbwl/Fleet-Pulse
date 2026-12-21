@@ -17,4 +17,7 @@ message Position {
   float speed_kph = 5;
   float fuel_pct = 6;
   float engine_temp_c = 7;
+  // Absent for the legacy fleet. Battery and fuel are separate readings.
+  optional string ride_state = 8;
+  optional float battery_pct = 9;
 }

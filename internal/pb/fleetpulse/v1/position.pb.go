@@ -28,12 +28,15 @@ type Position struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	VehicleId string                 `protobuf:"bytes,1,opt,name=vehicle_id,json=vehicleId,proto3" json:"vehicle_id,omitempty"`
 	// When the vehicle took the reading. Freshness is measured from here.
-	EventTime     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=event_time,json=eventTime,proto3" json:"event_time,omitempty"`
-	Lat           float64                `protobuf:"fixed64,3,opt,name=lat,proto3" json:"lat,omitempty"`
-	Lon           float64                `protobuf:"fixed64,4,opt,name=lon,proto3" json:"lon,omitempty"`
-	SpeedKph      float32                `protobuf:"fixed32,5,opt,name=speed_kph,json=speedKph,proto3" json:"speed_kph,omitempty"`
-	FuelPct       float32                `protobuf:"fixed32,6,opt,name=fuel_pct,json=fuelPct,proto3" json:"fuel_pct,omitempty"`
-	EngineTempC   float32                `protobuf:"fixed32,7,opt,name=engine_temp_c,json=engineTempC,proto3" json:"engine_temp_c,omitempty"`
+	EventTime   *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=event_time,json=eventTime,proto3" json:"event_time,omitempty"`
+	Lat         float64                `protobuf:"fixed64,3,opt,name=lat,proto3" json:"lat,omitempty"`
+	Lon         float64                `protobuf:"fixed64,4,opt,name=lon,proto3" json:"lon,omitempty"`
+	SpeedKph    float32                `protobuf:"fixed32,5,opt,name=speed_kph,json=speedKph,proto3" json:"speed_kph,omitempty"`
+	FuelPct     float32                `protobuf:"fixed32,6,opt,name=fuel_pct,json=fuelPct,proto3" json:"fuel_pct,omitempty"`
+	EngineTempC float32                `protobuf:"fixed32,7,opt,name=engine_temp_c,json=engineTempC,proto3" json:"engine_temp_c,omitempty"`
+	// Absent for the legacy fleet. Battery and fuel are separate readings.
+	RideState     *string  `protobuf:"bytes,8,opt,name=ride_state,json=rideState,proto3,oneof" json:"ride_state,omitempty"`
+	BatteryPct    *float32 `protobuf:"fixed32,9,opt,name=battery_pct,json=batteryPct,proto3,oneof" json:"battery_pct,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -117,11 +120,25 @@ func (x *Position) GetEngineTempC() float32 {
 	return 0
 }
 
+func (x *Position) GetRideState() string {
+	if x != nil && x.RideState != nil {
+		return *x.RideState
+	}
+	return ""
+}
+
+func (x *Position) GetBatteryPct() float32 {
+	if x != nil && x.BatteryPct != nil {
+		return *x.BatteryPct
+	}
+	return 0
+}
+
 var File_fleetpulse_v1_position_proto protoreflect.FileDescriptor
 
 const file_fleetpulse_v1_position_proto_rawDesc = "" +
 	"\n" +
-	"\x1cfleetpulse/v1/position.proto\x12\rfleetpulse.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe4\x01\n" +
+	"\x1cfleetpulse/v1/position.proto\x12\rfleetpulse.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xcd\x02\n" +
 	"\bPosition\x12\x1d\n" +
 	"\n" +
 	"vehicle_id\x18\x01 \x01(\tR\tvehicleId\x129\n" +
@@ -131,7 +148,13 @@ const file_fleetpulse_v1_position_proto_rawDesc = "" +
 	"\x03lon\x18\x04 \x01(\x01R\x03lon\x12\x1b\n" +
 	"\tspeed_kph\x18\x05 \x01(\x02R\bspeedKph\x12\x19\n" +
 	"\bfuel_pct\x18\x06 \x01(\x02R\afuelPct\x12\"\n" +
-	"\rengine_temp_c\x18\a \x01(\x02R\vengineTempCBJZHgithub.com/collinsbwl/Fleet-Pulse/internal/pb/fleetpulse/v1;fleetpulsev1b\x06proto3"
+	"\rengine_temp_c\x18\a \x01(\x02R\vengineTempC\x12\"\n" +
+	"\n" +
+	"ride_state\x18\b \x01(\tH\x00R\trideState\x88\x01\x01\x12$\n" +
+	"\vbattery_pct\x18\t \x01(\x02H\x01R\n" +
+	"batteryPct\x88\x01\x01B\r\n" +
+	"\v_ride_stateB\x0e\n" +
+	"\f_battery_pctBJZHgithub.com/collinsbwl/Fleet-Pulse/internal/pb/fleetpulse/v1;fleetpulsev1b\x06proto3"
 
 var (
 	file_fleetpulse_v1_position_proto_rawDescOnce sync.Once
@@ -164,6 +187,7 @@ func file_fleetpulse_v1_position_proto_init() {
 	if File_fleetpulse_v1_position_proto != nil {
 		return
 	}
+	file_fleetpulse_v1_position_proto_msgTypes[0].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -15,7 +15,7 @@ export VEHICLES
 PROMTOOL := docker run --rm -v "$(CURDIR)/deploy/prometheus:/prometheus-config:ro" \
 	-w /prometheus-config/rules --entrypoint promtool prom/prometheus:v3.5.0
 
-.PHONY: help build test fmt check test-rules proto sim sim-local up down topics logs psql \
+.PHONY: help build test fmt check test-rules proto sim sim-local sim-robotaxi up down topics logs psql \
 	drill-dry drill-consumer drill-postgres drill-redpanda drill-latency
 
 help: ## Show available targets
@@ -50,6 +50,13 @@ sim: ## Restart the simulator container with VEHICLES=n vehicles (default 1000)
 sim-local: ## Run the simulator on the host instead of in Docker (VEHICLES=n); Ctrl-C to stop
 	go run ./cmd/simulator -vehicles $(VEHICLES)
 
+SEED ?= 38
+TICKS ?= 3600
+sim-robotaxi: ## Replay NYC demand locally at 1 Hz (VEHICLES, SEED, TICKS)
+	@test -s tmp/nyc/requests.csv || { echo "Generate tmp/nyc/requests.csv with T38 first"; exit 1; }
+	$(COMPOSE) stop simulator
+	go run ./cmd/simulator -robotaxi tmp/nyc/requests.csv -vehicles $(VEHICLES) -seed $(SEED) -ticks $(TICKS)
+
 up: ## Build and start the whole stack: broker, database, server, simulator
 	$(COMPOSE) up -d --wait redpanda postgres console alertmanager prometheus grafana jaeger otel-collector
 	$(COMPOSE) run --rm redpanda-init
@@ -65,7 +72,7 @@ logs: ## Follow the server and simulator logs
 	$(COMPOSE) logs -f --tail 20 server simulator
 
 psql: ## Open a psql shell on the fleet database
-	$(COMPOSE) exec postgres psql -U fleet -d fleet
+	$(COMPOSE) exec $(if $(shell test -t 0 && echo tty),,-T) postgres psql -U fleet -d fleet -v ON_ERROR_STOP=1
 
 # Failure drills (T28). Each runs scripts/drill.sh, which records detection and
 # recovery times in docs/drills/<name>-<date>.json. Run them on a stack that has

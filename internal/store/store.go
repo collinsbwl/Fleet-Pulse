@@ -29,7 +29,7 @@ const (
 	maxBackoff     = 5 * time.Second
 )
 
-// Both statements take the same seven column arrays and insert one row per
+// History adds two nullable arrays to the shared columns. Insert one row per
 // array index, so a whole batch costs one statement per table.
 //
 // History is append-only; a reading seen twice (Redpanda redelivers after a
@@ -37,8 +37,8 @@ const (
 // time, so a late or replayed reading can never roll a vehicle back.
 const (
 	historySQL = `
-INSERT INTO positions_history (vehicle_id, event_ts, lat, lon, speed_kph, fuel_pct, engine_temp_c)
-SELECT * FROM unnest($1::text[], $2::timestamptz[], $3::float8[], $4::float8[], $5::real[], $6::real[], $7::real[])
+INSERT INTO positions_history (vehicle_id, event_ts, lat, lon, speed_kph, fuel_pct, engine_temp_c, ride_state, battery_pct)
+SELECT * FROM unnest($1::text[], $2::timestamptz[], $3::float8[], $4::float8[], $5::real[], $6::real[], $7::real[], $8::text[], $9::real[])
 ON CONFLICT (vehicle_id, event_ts) DO NOTHING`
 
 	latestSQL = `
@@ -147,7 +147,7 @@ func (s *Store) writeOnce(ctx context.Context, history, latest *columns) error {
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
 	batch := &pgx.Batch{}
-	batch.Queue(historySQL, history.args()...)
+	batch.Queue(historySQL, append(history.args(), history.states, history.batteries)...)
 	batch.Queue(latestSQL, latest.args()...)
 
 	results := tx.SendBatch(ctx, batch)
@@ -191,13 +191,15 @@ func retryable(err error) bool {
 
 // columns holds a batch as one array per column, ready to pass to unnest.
 type columns struct {
-	ids   []string
-	times []time.Time
-	lat   []float64
-	lon   []float64
-	speed []float32
-	fuel  []float32
-	temp  []float32
+	ids       []string
+	times     []time.Time
+	lat       []float64
+	lon       []float64
+	speed     []float32
+	fuel      []float32
+	temp      []float32
+	states    []*string
+	batteries []*float32
 }
 
 func (c *columns) add(p *fleetpulsev1.Position) {
@@ -231,6 +233,8 @@ func buildColumns(ps []*fleetpulsev1.Position) (history, latest *columns, err er
 	history, latest = &columns{}, &columns{}
 	for i, p := range ps {
 		history.add(p)
+		history.states = append(history.states, p.RideState)
+		history.batteries = append(history.batteries, p.BatteryPct)
 		if newest[p.GetVehicleId()] == i {
 			latest.add(p)
 		}
