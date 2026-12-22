@@ -72,11 +72,3 @@ make fleet-report RUN_ID=nyc-...                        # ID from the simulator 
 For the outage, start a healthy run, wait 90 seconds, then run `make drill-postgres HOLD=60` in a second terminal. Prometheus must be running.
 
 The faulty car IDs are saved in `tmp/keys/<run_id>.json`. The report never reads that file. Open it only after saving the report.
-
-## Two-minute demo
-
-1. **0:00 · The question.** Open the map. "This car has stopped. Is it parked, is its GPS broken, or has our system stopped saving data?"
-2. **0:20 · Broken car.** Show the GPS run's report. "Car 37 says it drove almost half a kilometre, but its location never changed. The other cars look normal and data is still arriving. I'd inspect this car."
-3. **1:00 · Broken system.** Show the outage timeline. "Here every car stopped at once. Saves stopped for 66 seconds and the health check failed within 2 seconds. I'd fix the database and leave the cars in service."
-4. **1:30 · Proof.** "All 30,000 readings were saved after recovery, and the report flagged no cars. The late readings kept their original times, so the history is complete."
-5. **1:45 · Limits.** "A frozen GPS on a parked car can't be seen until it moves. The report caught 5 of 10 broken cars in each test, with no false alarms."

@@ -1,161 +1,185 @@
 # Fleet Pulse
 
-A real-time fleet telemetry pipeline built to be operated, not just demoed. Simulated vehicles stream GPS positions through Redpanda into PostgreSQL and onto a live Mapbox map. SLOs, burn-rate alerts, end-to-end tracing and measured failure drills show how it holds up and where it breaks.
+**Real-time telemetry, diagnostics and reliability engineering for autonomous vehicle fleets.**
 
-## Architecture
+Fleet Pulse is a fleet operations and diagnostics platform that replays historical NYC rideshare demand using simulated robotaxis, monitors vehicle behaviour in real time, and investigates how to distinguish vehicle faults from infrastructure failures. Its event-driven telemetry pipeline has been load-tested with 1,000 simulated vehicles reporting once per second.
+
+![Fleet Pulse live robotaxi dashboard in Manhattan](docs/images/Dashboard.png)
+
+## Problem Statement
+
+As autonomous vehicle fleets scale, their operational reliability depends not only on the vehicles themselves but also on the infrastructure supporting them.
+
+In December 2025, a widespread power outage in San Francisco prompted [Waymo to temporarily suspend operations in the area](https://waymo.com/blog/2025/12/autonomously-navigating-the-real-world/), highlighting the importance of fleet-wide situational awareness and incident response.
+
+A stationary vehicle on an operations dashboard could indicate normal inactivity, a sensor malfunction, delayed telemetry or an infrastructure outage. Each requires a fundamentally different operational response.
+
+**Fleet Pulse explores how real-time telemetry, automated diagnostics and distributed systems observability can distinguish vehicle-level faults from infrastructure failures at scale.**
+
+## Key Features
+
+### Real-Time Fleet Operations
+
+Simulated robotaxis serve 1,000 sampled ride requests across 69 Manhattan zones from [NYC TLC](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page).
+
+- Live GPS, speed, ride state and battery updates through WebSockets.
+- Vehicle search, filtering, inspection and stale telemetry indicators.
+- Fleet utilization, occupied and empty driving distance, and battery consumption analytics.
+
+![Fleet overview showing utilization, ride activity, distance and battery consumption](docs/images/Overview.png)
+
+### Automated Vehicle Diagnostics
+
+Analyze stored readings to distinguish vehicle-specific symptoms from fleet-wide infrastructure failures.
+
+| Signal | Detection method |
+| --- | --- |
+| Frozen GPS | Coordinates unchanged for 10 seconds while speed exceeds 10 km/h |
+| Excessive battery drain | Above 0.75 percentage points/km over at least 1 km of continuous driving |
+| Missing telemetry | Gaps in expected readings or stale updates |
+| Infrastructure outage | Fleet-wide ingestion stalls and failed readiness checks |
+
+![Diagnostics interface with GPS and battery drain incident examples](docs/images/Diagnostic.png)
+
+*Interface demonstration with synthetic example incidents; see measured [robotaxi diagnostics](#robotaxi-diagnostics) below.*
+
+### Infrastructure Observability
+
+- Prometheus and Grafana monitor throughput, freshness, consumer lag and database latency.
+- OpenTelemetry traces sampled events (5%) across the pipeline; Jaeger and correlated JSON logs help locate bottlenecks.
+- SLO-based burn-rate alerts and independent stall detection identify degradation and outages.
+
+## System Architecture
+
+**Tech Stack:** Go · Python · Redpanda (Kafka-compatible, franz-go) · PostgreSQL (pgx) · Protobuf · Mapbox GL JS · Prometheus · Alertmanager · Grafana · OpenTelemetry · Jaeger · Docker Compose
 
 ```mermaid
-flowchart LR
-    sim["simulator (Go)<br/>1,000 vehicles"] -->|"Protobuf, keyed by vehicle ID"| rp[("Redpanda<br/>topic: positions")]
-    rp -->|consume| pipe
-
-    subgraph server["server (Go)"]
-        pipe["pipeline<br/>batch + retry"]
-        hub["WebSocket hub"]
-        api["HTTP API<br/>/vehicles /readyz /metrics"]
+flowchart TB
+    subgraph input["Simulation and workload"]
+        tlc["NYC TLC trip records"] --> prep["Python demand preparation"]
+        prep -->|"Ride requests CSV"| sim["Go vehicle simulator<br/>Dispatch · ride state · battery<br/>Optional fault injection"]
+        london["London random-walk mode"] --> sim
     end
 
-    pipe -->|"write batch"| pg[("PostgreSQL<br/>vehicles_latest<br/>positions_history")]
-    pipe -->|"then push"| hub
-    api -->|read| pg
-    hub -->|"/ws updates"| map["map page<br/>Mapbox GL JS"]
-    api -->|"GET /vehicles"| map
+    sim -->|"Protobuf · vehicle ID key · 1 Hz"| rp[("Redpanda / Kafka<br/>positions · 6 partitions")]
+    rp -->|"Consumer group"| pipe
 
-    subgraph obs["observability"]
-        prom["Prometheus<br/>SLO rules, alerts"] --> am["Alertmanager"]
-        otel["OTel Collector"] --> jaeger["Jaeger"]
-        prom --> graf["Grafana"]
+    subgraph server["Go server"]
+        pipe["Ingestion pipeline<br/>Batch · retry · deduplicate on write"]
+        hub["WebSocket hub"]
+        analytics["Fleet analytics and diagnostics<br/>SQL queries · Go detection rules"]
+        api["HTTP API<br/>/vehicles · /fleet · /readyz"]
+        pipe -->|"Broadcast after successful write"| hub
+        analytics -->|"5-minute report"| api
+    end
+
+    pipe -->|"Persist batch"| pg[("PostgreSQL<br/>vehicles_latest<br/>positions_history")]
+    pg -->|"Current state"| api
+    pg -->|"Stored history"| analytics
+    pg -->|"Run-scoped SQL export"| report["Python fleet report<br/>Full-run analytics and diagnostics"]
+    sim -->|"Run summary"| report
+
+    hub -->|"/ws · live updates"| dashboard["Fleet operations dashboard<br/>Mapbox GL JS<br/>Map · Overview · Diagnostics"]
+    api -->|"JSON snapshots and reports"| dashboard
+
+    subgraph obs["Observability"]
+        prom["Prometheus<br/>SLIs · SLO recording rules"] --> am["Alertmanager<br/>Burn-rate and stall alerts"]
+        otel["OpenTelemetry Collector"] --> jaeger["Jaeger<br/>Distributed traces"]
+        prom --> graf["Grafana<br/>SLO · Pipeline · Service health"]
         jaeger --> graf
         am --> graf
     end
 
-    sim -.->|metrics| prom
-    api -.->|metrics| prom
-    sim -.->|traces| otel
-    pipe -.->|traces| otel
+    sim -.->|"Simulator metrics"| prom
+    pipe -.->|"Server metrics"| prom
+    sim -.->|"Traces"| otel
+    pipe -.->|"Traces"| otel
 ```
 
-The server writes a batch to Postgres first and only then pushes it to browsers, so the live feed never shows a position that isn't stored. Kafka offsets are committed only after the write succeeds (at-least-once), and the history table's key `(vehicle_id, event_ts)` makes redelivery harmless. The WebSocket broadcast is non-blocking: a slow browser is dropped rather than allowed to stall the write loop.
+**Key engineering decisions:**
 
-| Component | Role |
+- Partitioned streaming decouples producers and consumers; batched PostgreSQL writes reduce overhead.
+- Kafka offsets are committed after successful persistence. Idempotent history writes and timestamp-aware upserts handle replay safely.
+- Saved readings are broadcast through non-blocking WebSockets, preventing slow clients from stalling ingestion.
+- An HTTP snapshot initializes the map; a separate read path analyzes stored history independently of the fault-injection answer key.
+- Seven-day SLO targets: 99% of readings ready to display within 2 seconds, and 99.5% API availability. Multi-window burn-rate alerts and an independent `PipelineStalled` alert cover latency and write interruptions.
+
+## Experiments & Results
+
+### Telemetry performance
+
+Local benchmarks with 1,000 vehicles reporting once per second (Docker Desktop, 10 CPUs, 8 GB). Results span separate measured runs.
+
+| Metric | Result |
 | --- | --- |
-| `simulator` | One goroutine per vehicle doing a random walk in a London bounding box; publishes Protobuf to `positions`, keyed by vehicle ID. Doubles as the load generator (`-vehicles`, `-rate`) |
-| Redpanda | Kafka-compatible broker (single node); `positions` has 6 partitions and 1 h retention |
-| `server` | Consumes `positions` in a consumer group, batch-writes to Postgres (retrying a failed batch forever with backoff, so an outage shows as lag, not loss), pushes each batch's newest position per vehicle over WebSocket, serves `GET /vehicles`, `/metrics`, `/healthz` and `/readyz` |
-| PostgreSQL | `vehicles_latest` (current state per vehicle, never rolled back by a late message) and `positions_history` (every reading, deduplicated on `vehicle_id, event_ts`) |
-| `web/map.html` | Mapbox GL JS, embedded in the server; vehicles silent for more than 60 s turn grey |
-| Prometheus, Alertmanager, Grafana | Metrics, SLO recording rules, burn-rate and stall alerts, dashboards provisioned as code |
-| OTel Collector, Jaeger | Receive and store traces |
-| Redpanda Console | Web UI for topics and consumer groups |
+| Sustained throughput | 1,000 positions/sec |
+| Delivery completeness (10-minute run, 2026-10-26) | 592,252 sent and stored, zero dropped among sent readings |
+| Freshness (event to ready-to-push) | p50 160 ms; p99 480–880 ms |
+| Browser delivery latency | p50 155 ms; p99 289 ms (3 clients) |
+| Vehicle snapshot API | ~4 ms for 1,000 vehicles |
+| Graceful shutdown | 250 ms |
 
-**Stack:** Go · Redpanda (franz-go) · PostgreSQL (pgx) · Protobuf · Mapbox GL JS · Prometheus · Alertmanager · Grafana · OpenTelemetry · Jaeger · Docker Compose
+### Robotaxi diagnostics
 
-## Quick start
+Four controlled NYC runs (2026-12-21; seed 38; 100 cars for 300 seconds each). Vehicle movement, battery and faults are simulated; the analysis does not read the fault answer key.
 
-**Prerequisites:** Docker Desktop or OrbStack with about 4 GB of memory free, `make`, and a free [Mapbox access token](https://account.mapbox.com/access-tokens/) (the public one, starting `pk.`). Go 1.24+ is only needed to run the tests; the services build inside Docker.
+| Scenario | Vehicles flagged | Longest write gap | Readings stored |
+| --- | --- | --- | --- |
+| Healthy | 0 | 1 s | 30,000/30,000 |
+| Frozen GPS on 10 cars | 5/10 | 1 s | 30,000/30,000 |
+| Double battery drain on 10 cars | 5/10 | 1 s | 30,000/30,000 |
+| PostgreSQL paused 62 s | 0 | 66 s | 30,000/30,000 |
+
+No false positives were observed. Missed faults had insufficient movement to satisfy the detection rules. A single seeded trial cannot establish a general detection rate.
+
+### Infrastructure failure drills
+
+| Injected failure | Observed result |
+| --- | --- |
+| PostgreSQL paused 2 min | Readiness failed in ~2 s; stall alert in 58 s; all sent readings saved after recovery. [Postmortem](docs/postmortems/postgres-down.md) |
+| Redpanda stopped 2 min | Stall alert in 57 s; only 11,304 of 120,000 expected readings were generated. [Postmortem](docs/postmortems/redpanda-down.md) |
+| Consumer killed and restarted | Writes resumed after ~48 s; uncommitted events could replay. [Postmortem](docs/postmortems/consumer-down.md) |
+| Artificial 3 s batch delay | Freshness alert in 295 s; delayed readings recovered without loss. [Postmortem](docs/postmortems/latency.md) |
+
+**Key findings:** Freshness alone cannot detect a total write outage, so an independent stall alert was added. Broker backpressure can stop telemetry at the source, and extended testing revealed database write slowdowns near three million rows (cause unconfirmed).
+
+## Getting Started
+
+**Prerequisites:** Docker Desktop or OrbStack, Make, and a public [Mapbox access token](https://account.mapbox.com/access-tokens/). Go 1.24+ is required for the local NYC replay and Go tests.
 
 ```bash
-git clone https://github.com/collinsbwl/Fleet-Pulse.git && cd Fleet-Pulse
-cp .env.example .env   # then paste your Mapbox token after MAPBOX_TOKEN=
-make up                # build and start the whole stack, create the topic
+git clone https://github.com/collinsbwl/Fleet-Pulse.git
+cd Fleet-Pulse
+cp .env.example .env   # add your Mapbox public token
+make up
 ```
 
-The first `make up` pulls the images and compiles both binaries (a few minutes); later runs take about 25 s. Then open:
-
-| What | URL |
+| Service | URL |
 | --- | --- |
-| Live map | http://localhost:8080 |
-| Grafana dashboards (no login) | http://localhost:3000, folder "Fleet Pulse": [SLO](http://localhost:3000/d/fleet-slo), [Pipeline](http://localhost:3000/d/fleet-pipeline), [Service health](http://localhost:3000/d/fleet-service-health) |
-| Jaeger (traces) | http://localhost:16686, service `simulator` |
-| Alertmanager | http://localhost:9093 |
+| Fleet dashboard | http://localhost:8080 |
+| Grafana | http://localhost:3000 |
+| Jaeger | http://localhost:16686 |
 | Prometheus | http://localhost:9090 |
+| Alertmanager | http://localhost:9093 |
 | Redpanda Console | http://localhost:8081 |
-| PostgreSQL | `localhost:5432`, database `fleet`, user and password `fleet` (local only), or `make psql` |
-| Kafka API for host clients | `localhost:19092` |
 
-Without a token everything else still runs, but the map page only shows a message asking for one.
+Prepare the NYC demand dataset following the [reproduction instructions](docs/robotaxi-results.md#reproduce), then run:
 
-**Things to try**
-- `make sim VEHICLES=200` restarts the simulator with a different fleet size.
-- On the Pipeline dashboard, click a dot on the "Freshness p50 / p99" panel: it opens that position's trace in Jaeger (simulator publish → server receive → Postgres write → WebSocket push).
-- `make drill-postgres` pauses Postgres for 2 minutes and records what happened (see [Failure drills](#failure-drills)).
-- `make logs` follows the server and simulator logs; `make down` stops everything and deletes its data. `make help` lists every target.
-
-The server also serves `GET /vehicles` (current position of every vehicle), `/ws` (live updates, same-origin only), `/healthz`, `/readyz` and `/metrics` on port 8080. Each WebSocket message is a JSON array of vehicles in the same shape as `/vehicles`; a client loads `/vehicles` first, then merges updates by `id`, keeping the newer `event_time`.
-
-## SLOs and alerts
-
-| SLO | SLI | Target | Window |
-| --- | --- | --- | --- |
-| Freshness | Positions written and ready to push ≤ 2 s after the vehicle's event time ÷ all positions | 99% | 7 days |
-| API availability | Successful `GET /vehicles` and WebSocket connections ÷ attempts (5xx and shutdown-closed sockets are bad; 4xx are the client's) | 99.5% | 7 days |
-
-- **Burn-rate alerts** (multi-window, multi-burn-rate): page at 14.4× over 1 h and 5 m, ticket at 6× over 6 h and 30 m. Error ratios for every window are recording rules, and every rule is unit-tested with `promtool` (`make test-rules`).
-- **`PipelineStalled`** (page): nothing written for about a minute while the simulator is up or records are waiting. Added after it became clear the SLO alerts can't see an outage while it lasts (see below).
-- Alerts route through Alertmanager and show in Grafana. Each links to its runbook: [freshness](docs/runbooks/freshness.md), [availability](docs/runbooks/availability.md).
-- **Error budget policy:** with more than 50% of a budget spent, reliability work comes before features.
-
-## Observability
-
-- **Metrics:** RED per route, a freshness histogram, consumer lag per partition (from committed offsets, so it keeps rising when the pipeline is stuck), produced/consumed/written rates, batch write latency and errors, WebSocket clients, Go runtime.
-- **Traces:** one trace follows a sampled message (5%) from simulator → Redpanda → server → Postgres → WebSocket push, with context carried in Kafka record headers.
-- **Logs:** structured JSON on stdout with `trace_id` on every line from a traced request.
-- **Correlation:** freshness exemplars link to traces in Jaeger, and each trace's ID appears in the matching log lines.
-- **Dashboards as code:** SLO overview, Pipeline and Service health, provisioned from `deploy/grafana/dashboards/`.
-
-## Results
-
-Measured on a laptop (Docker Desktop, 10 CPUs, 8 GB) with 1,000 vehicles reporting once a second.
-
-| Measure | Result |
-| --- | --- |
-| Throughput | 1,000 positions/s end to end; lag flat at 26–261 records (about one 250 ms batch) |
-| Delivery | 10-minute run: 592,252 sent = 592,252 stored, 0 dropped |
-| Freshness (event → ready to push) | p50 0.16 s, p99 0.48–0.88 s at steady state |
-| Event → browser latency | p50 155 ms, p99 289 ms (3 WebSocket clients) |
-| `GET /vehicles` | 1,000 vehicles in about 4 ms (177 KB); API p99 under 5 ms |
-| One traced message end to end | 276 ms, mostly the 250 ms batch wait |
-| Graceful shutdown | 0.25 s, final batch flushed, browsers get close code 1001 |
-
-### Failure drills
-
-Run with `scripts/drill.sh` (`make drill-*`), which injects the fault, removes it, and records each detection signal and the recovery time as JSON in [`docs/drills/`](docs/drills/).
-
-| Drill | First signal | Page | Recovered | Data | Write-up |
-| --- | --- | --- | --- | --- | --- |
-| Postgres paused 2 min | `/readyz` 503, ~2 s | `PipelineStalled`, 58 s | 222 s after resume | 0 rows lost (2,794,559 sent = stored) | [runbook](docs/runbooks/postgres-down.md) · [postmortem](docs/postmortems/postgres-down.md) |
-| Redpanda stopped 2 min | `/readyz` 503, 6 s | `PipelineStalled`, 57 s | ~20 s after start, no restarts | 11,304 of 120,000 readings in the window were ever produced | [runbook](docs/runbooks/redpanda-down.md) · [postmortem](docs/postmortems/redpanda-down.md) |
-| Server killed (SIGKILL), restarted after 10 s | `/readyz` gone, < 1 s | none: the stall (~48 s) was under the alert's ~60 s | writes resumed ~48 s after the kill | at-least-once replay | [runbook](docs/runbooks/consumer-down.md) · [postmortem](docs/postmortems/consumer-down.md) |
-| 3 s delay per batch for 5 min | freshness page, 295 s | `FreshnessBurnRatePage`, 295 s | ~40 s after removal | all late, none lost | [runbook](docs/runbooks/latency.md) · [postmortem](docs/postmortems/latency.md) |
-
-**What the drills found**
-- **The SLO can't see an outage while it lasts.** Freshness is recorded when a position is written, so during a Postgres or broker outage there is nothing to count, and a 2-minute outage is too short to push the 1 h page window past 14.4%. That is why `PipelineStalled` exists; it caught both outages in under a minute.
-- **A killed consumer costs 45 s even after a fast restart.** The new process was ready in 2 s, but the consumer group waited out the dead member's 45 s session timeout before handing over partitions, while `/readyz` already said 200.
-- **A broker outage loses data at the source, silently.** The simulator's producer blocks when its buffer fills, so vehicles stop generating readings: no produce errors, no lag, just a gap.
-- **A slow pipeline only pages through the SLO, and slowly.** A 3 s delay per batch capped throughput at ~333/s; only the burn-rate page caught it, after ~5 minutes.
-- **Postgres slowed down as the history table grew.** About an hour into the run (~3M rows), batch writes went from ~100 ms to 1–4 s with occasional 5 s timeouts, at a steady 1,000/s and with no fault injected. The primary-key index (249 MB at 5.7M rows) had outgrown the default 128 MB `shared_buffers`. Three of the four drills ran on that slower baseline; the postmortems say where it matters.
-
-## Future work
-
-- **Capacity report:** a load ramp to find messages/s per server instance and the saturating resource, starting from the Postgres slowdown above.
-- **Faster consumer failover:** lower the session timeout (about 10 s) and rerun the kill drill.
-- **Earlier warning for a slow pipeline:** alert when the written rate stays well below the produced rate.
-- **Make broker-outage data loss visible:** a missed-readings counter, or a bounded buffer in the simulator.
-- **Graceful degradation under overload**, a **topic-flood drill**, and **horizontal scaling** to 2–3 server instances (the topic already has 6 partitions).
-- A three-node Redpanda cluster with a real broker failover drill.
-
-## Repo layout
-
+```bash
+make sim-robotaxi VEHICLES=100 TICKS=300
+make sim-robotaxi VEHICLES=100 TICKS=300 FAULT=gps  # or FAULT=battery
+make fleet-report RUN_ID=nyc-...                  # ID from simulator log
+make check
 ```
-cmd/          simulator and server binaries (wiring only)
-internal/     config, kafka, store, pipeline, feed, ws, httpapi, wire, sim, telemetry, pb
-proto/        Protobuf schema (generated Go code in internal/pb is committed)
-web/          map page (embedded in the server binary)
-deploy/       Docker Compose, Dockerfile and per-container config (Prometheus rules, Grafana, Alertmanager)
-docs/         runbooks, postmortems, drill results
-scripts/      drill harness
-Makefile      make help
-```
+
+Run `make help` for additional commands. **`make down` stops the stack and deletes data volumes.**
+
+## Future Work
+
+- Investigate sustained PostgreSQL write performance and find the pipeline's capacity limit.
+- Improve broker-outage buffering, consumer recovery time and horizontal scaling.
+- Expand the simulator with street routing, charging and comparative dispatch policies.
+- Evaluate firmware regressions through repeated, controlled fleet experiments.
 
 ## License
 
