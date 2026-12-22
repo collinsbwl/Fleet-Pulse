@@ -31,7 +31,7 @@ The fault was injected. Recovery needed nothing: franz-go retries the connection
 
 The data gap comes from a design choice in the simulator: when its producer buffer is full it blocks rather than drops, which slows vehicles instead of losing accepted readings. With the broker gone, that turns into "stop generating readings", so the gap is invisible to every delivery metric (`fleet_produce_errors_total` stayed 0).
 
-**Note on recovery time:** the drill ran on a degraded baseline (slow Postgres writes since earlier, see PROGRESS.md), and a write stall at 19:15 had pushed lag to 10,604. The harness took the last 5 minutes' maximum as its baseline, so "recovered" came almost at once. The ~20 s above is read from the produced and written rates instead. The harness now uses twice the median and refuses to start until lag is at rest.
+**Note on recovery time:** the drill ran on a degraded baseline (Postgres writes had already slowed before the outage), and a write stall at 19:15 had pushed lag to 10,604. The harness took the last 5 minutes' maximum as its baseline, so "recovered" came almost at once. The ~20 s above is read from the produced and written rates instead. The harness now uses twice the median and refuses to start until lag is at rest.
 
 ## What went well
 - Self-healing on both sides, no restarts, no produce errors, no duplicate rows.

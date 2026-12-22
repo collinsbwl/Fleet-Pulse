@@ -5,7 +5,7 @@
 ## What you see
 - `/readyz` returns 503 naming `postgres` within about 2 s; `/healthz` stays 200 (by design, so the server isn't restarted).
 - Server logs: `write failed; retrying the same batch` with `context deadline exceeded`, repeating with backoff (1 s doubling to 10 s).
-- Pipeline dashboard: written rate drops to 0, `sum(fleet_consumer_lag)` climbs by about 1,000 per second, `fleet_batch_write_errors_total` rises.
+- Pipeline dashboard: written rate drops to 0, `sum(fleet_consumer_lag)` climbs by about 100 per second (one per vehicle), `fleet_batch_write_errors_total` rises.
 - The map freezes (positions are pushed only after they are saved). `GET /vehicles` returns 500.
 
 ## Check

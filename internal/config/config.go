@@ -47,7 +47,7 @@ func Defaults() Config {
 		KafkaGroup:     "fleet-server",
 		PostgresDSN:    "postgres://fleet:fleet@localhost:5432/fleet?sslmode=disable",
 		HTTPAddr:       ":8080",
-		SimVehicles:    1000,
+		SimVehicles:    100,
 		SimInterval:    time.Second,
 		SimMetricsAddr: ":2112",
 

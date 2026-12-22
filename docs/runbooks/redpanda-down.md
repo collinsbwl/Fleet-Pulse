@@ -21,7 +21,7 @@
 
 ## Verify recovery
 - `/readyz` 200 and `PipelineStalled` resolved within about a minute of the broker returning.
-- Produced and written rates back to about 1,000/s, lag series back at a few hundred.
+- Produced and written rates back to about 100/s, lag series back under 100.
 
 ## Data impact
 Readings generated while the broker is down are mostly not recorded. The simulator's producer blocks when its buffer fills, which stops the vehicles, so those readings are never created: a 2-minute outage left 11,304 of 120,000 expected rows. Nothing the broker had accepted was lost. Real devices would need their own local buffer to fill that gap.

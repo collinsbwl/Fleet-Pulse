@@ -209,7 +209,7 @@ services:
         condition: service_healthy
     environment:
       KAFKA_BROKERS: redpanda:9092
-      SIM_VEHICLES: ${VEHICLES:-1000}
+      SIM_VEHICLES: ${VEHICLES:-100}
       OTLP_ENDPOINT: otel-collector:4318
 
 volumes:

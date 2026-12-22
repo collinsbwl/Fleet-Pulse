@@ -7,7 +7,7 @@ BUF := docker run --rm --user "$$(id -u):$$(id -g)" -e BUF_CACHE_DIR=/tmp/buf \
 	-v "$(CURDIR):/workspace" -w /workspace bufbuild/buf:1.73.0
 
 # Exported so docker-compose.yml can read it as ${VEHICLES}.
-VEHICLES ?= 1000
+VEHICLES ?= 100
 export VEHICLES
 
 # promtool from the same Prometheus image the stack runs, so rules are checked by
@@ -44,7 +44,7 @@ proto: ## Lint .proto files and regenerate Go code into internal/pb
 	$(BUF) lint
 	$(BUF) generate
 
-sim: ## Restart the simulator container with VEHICLES=n vehicles (default 1000)
+sim: ## Restart the simulator container with VEHICLES=n vehicles (default 100)
 	$(COMPOSE) up -d --no-deps --force-recreate simulator
 
 sim-local: ## Run the simulator on the host instead of in Docker (VEHICLES=n); Ctrl-C to stop

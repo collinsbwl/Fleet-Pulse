@@ -11,7 +11,7 @@
 ## Check
 1. Is a delay switched on? `docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' fleet-pulse-server-1 | grep INJECT_DELAY_MS`. Anything but 0 is a drill left running.
 2. Is the write slow? Batch write p99 on the Pipeline dashboard. Seconds rather than milliseconds means Postgres: see [postgres-down.md](postgres-down.md).
-3. Is it volume? Produced rate well above the usual 1,000/s means the server is overloaded; see the capacity report.
+3. Is it volume? Produced rate well above the usual 100/s (one reading per vehicle per second) means the server is overloaded; see the capacity report.
 4. Open a freshness exemplar to see one slow position's trace: Kafka wait, write, or push.
 
 ## Mitigate

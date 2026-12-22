@@ -1,0 +1,38 @@
+{
+  "drill": "postgres",
+  "inject": "docker compose -f deploy/docker-compose.yml --env-file .env pause postgres",
+  "restore": "docker compose -f deploy/docker-compose.yml --env-file .env unpause postgres",
+  "hold_seconds": 60,
+  "stack_age_seconds": 3943,
+  "baseline_lag": 1000,
+  "peak_lag": 6400,
+  "timestamps": {
+    "injected": "2026-12-22T00:20:33Z",
+    "restored": "2026-12-22T00:21:35Z",
+    "readyz_failed": "2026-12-22T00:20:35Z",
+    "readyz_ok": "2026-12-22T00:21:35Z",
+    "stall_alert_firing": "2026-12-22T00:21:35Z",
+    "slo_alert_firing": "2026-12-22T00:21:51Z",
+    "recovered": "2026-12-22T00:21:42Z"
+  },
+  "readyz_failed_code": "503",
+  "readyz_refailures": 0,
+  "slo_alert": "FreshnessBurnRatePage",
+  "seconds": {
+    "time_to_detect": 2,
+    "to_readyz_failed": 2,
+    "to_stall_alert": 62,
+    "to_slo_alert": 78,
+    "time_to_recover": 7
+  },
+  "alerts_fired": [
+    {
+      "alert": "PipelineStalled",
+      "firing": "2026-12-22T00:21:35Z"
+    },
+    {
+      "alert": "FreshnessBurnRatePage",
+      "firing": "2026-12-22T00:21:51Z"
+    }
+  ]
+}
