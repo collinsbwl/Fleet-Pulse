@@ -68,7 +68,12 @@ func run() error {
 	freeze := flag.String("freeze", "", "comma-separated vehicle IDs that never report, to test stale-vehicle display")
 	demand := flag.String("robotaxi", "", "T38 request CSV for one-second NYC replay")
 	ticks := flag.Int("ticks", 3600, "number of robotaxi seconds to replay")
+	faultName := flag.String("fault", "", "robotaxi fault for 10% of cars: gps or battery (default none)")
 	flag.Parse()
+	fault := sim.Fault(*faultName)
+	if err := checkFault(fault, *demand != "", *ticks); err != nil {
+		return err
+	}
 	if *demand != "" && (*ticks < 1 || *rate != 1 || *freeze != "") {
 		return errors.New("robotaxi mode requires positive ticks, 1 Hz and no legacy freeze list")
 	}
@@ -151,7 +156,7 @@ func run() error {
 		}
 	}()
 	if *demand != "" {
-		return runRobotaxi(ctx, producer, &stats, *demand, *vehicles, *seed, *ticks)
+		return runRobotaxi(ctx, producer, &stats, *demand, *vehicles, *seed, *ticks, fault)
 	}
 	for _, v := range sim.NewFleet(*vehicles, sim.London, *seed) {
 		if frozen[v.ID] {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,22 @@ const (
 	Occupied        RideState = "occupied"
 	rideSpeedKph              = 30.0
 	batteryPctPerKm           = 0.5
+)
+
+// Fault is a problem injected into some cars. It never changes movement or
+// dispatch, so a faulty run stays comparable with a healthy one.
+type Fault string
+
+const (
+	NoFault      Fault = ""
+	FaultGPS     Fault = "gps"     // report fixed coordinates during the freeze window
+	FaultBattery Fault = "battery" // drain at twice the normal rate all run
+
+	// Readings in [FreezeStart, FreezeEnd) repeat the position at FreezeStart.
+	FreezeStart = 120
+	FreezeEnd   = 180
+
+	batteryFaultFactor = 2
 )
 
 type RobotaxiReading struct {
@@ -49,6 +66,8 @@ type robotaxi struct {
 	state   RideState
 	battery float64
 	ride    request
+	fault   Fault
+	frozen  point
 }
 
 // RobotaxiFleet owns its clock. One caller steps every car together.
@@ -121,6 +140,26 @@ func NewRobotaxiFleet(ctx context.Context, src io.Reader, n int, seed uint64, st
 	return f, nil
 }
 
+// Inject gives 10% of cars (at least one) the fault and returns their IDs in
+// order. Call it before the first Step. It uses its own random stream so the
+// seed still gives the same starts, and may pick cars that never move.
+func (f *RobotaxiFleet) Inject(fault Fault, seed uint64) ([]string, error) {
+	if fault != FaultGPS && fault != FaultBattery {
+		return nil, fmt.Errorf("unknown fault %q, want %s or %s", fault, FaultGPS, FaultBattery)
+	}
+	if f.second != 0 {
+		return nil, fmt.Errorf("inject %s fault: replay already started", fault)
+	}
+	chosen := rand.New(rand.NewPCG(seed, 1)).Perm(len(f.cars))[:max(1, len(f.cars)/10)]
+	ids := make([]string, len(chosen))
+	for i, car := range chosen {
+		f.cars[car].fault = fault
+		ids[i] = f.cars[car].id
+	}
+	slices.Sort(ids)
+	return ids, nil
+}
+
 func (f *RobotaxiFleet) dispatch() {
 	for len(f.pending) > 0 && f.pending[0].offset <= f.second {
 		ride := f.pending[0]
@@ -157,6 +196,12 @@ func (f *RobotaxiFleet) Step() []RobotaxiReading {
 	for i := range f.cars {
 		c := &f.cars[i]
 		out[i] = RobotaxiReading{ID: c.id, Time: now, Lat: c.pos.lat, Lon: c.pos.lon, State: c.state, BatteryPct: c.battery}
+		if c.fault == FaultGPS && f.second >= FreezeStart && f.second < FreezeEnd {
+			if f.second == FreezeStart {
+				c.frozen = c.pos
+			}
+			out[i].Lat, out[i].Lon = c.frozen.lat, c.frozen.lon
+		}
 		if c.state != Idle {
 			out[i].SpeedKph = rideSpeedKph
 			c.advance()
@@ -170,13 +215,17 @@ func (f *RobotaxiFleet) Step() []RobotaxiReading {
 // charge only for distance actually driven and wait for the next dispatch.
 func (c *robotaxi) advance() {
 	left := rideSpeedKph / 3600
+	drain := batteryPctPerKm
+	if c.fault == FaultBattery {
+		drain *= batteryFaultFactor
+	}
 	for left > 0 && c.state != Idle {
 		target := c.ride.dropoff
 		if c.state == ToPickup {
 			target = c.ride.pickup
 		}
 		d := c.pos.kmTo(target)
-		c.battery -= math.Min(left, d) * batteryPctPerKm
+		c.battery -= math.Min(left, d) * drain
 		if d > left+1e-9 { // tolerate coordinate rounding at the endpoint
 			c.pos.lat += (target.lat - c.pos.lat) * left / d
 			c.pos.lon += (target.lon - c.pos.lon) * left / d

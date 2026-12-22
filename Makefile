@@ -52,10 +52,10 @@ sim-local: ## Run the simulator on the host instead of in Docker (VEHICLES=n); C
 
 SEED ?= 38
 TICKS ?= 3600
-sim-robotaxi: ## Replay NYC demand locally at 1 Hz (VEHICLES, SEED, TICKS)
+sim-robotaxi: ## Replay NYC demand locally at 1 Hz (VEHICLES, SEED, TICKS, FAULT=gps|battery)
 	@test -s tmp/nyc/requests.csv || { echo "Generate tmp/nyc/requests.csv with T38 first"; exit 1; }
 	$(COMPOSE) stop simulator
-	go run ./cmd/simulator -robotaxi tmp/nyc/requests.csv -vehicles $(VEHICLES) -seed $(SEED) -ticks $(TICKS)
+	go run ./cmd/simulator -robotaxi tmp/nyc/requests.csv -vehicles $(VEHICLES) -seed $(SEED) -ticks $(TICKS) $(if $(FAULT),-fault $(FAULT))
 
 fleet-report: export RUN_ID := $(RUN_ID)
 fleet-report: ## Summarize one NYC replay (RUN_ID=nyc-...)

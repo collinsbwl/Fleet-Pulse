@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"slices"
@@ -111,6 +112,74 @@ func TestRobotaxiRepeatable(t *testing.T) {
 		if len(x) != 10 || !slices.Equal(x, y) {
 			t.Fatalf("different or missing readings at %ds", sec)
 		}
+	}
+}
+
+func TestRobotaxiFaults(t *testing.T) {
+	// Enough simultaneous 2.2 km rides that every car drives through the window.
+	rows := strings.Repeat("0,1,2,99,40.75,-74,40.77,-74\n", 20)
+	for _, tc := range []struct {
+		fault Fault
+		cars  int
+		want  int
+	}{{FaultGPS, 20, 2}, {FaultBattery, 20, 2}, {FaultGPS, 1, 1}, {FaultBattery, 19, 1}} {
+		t.Run(fmt.Sprintf("%s/%d", tc.fault, tc.cars), func(t *testing.T) {
+			healthy, faulty, repeat := testFleet(t, rows, tc.cars), testFleet(t, rows, tc.cars), testFleet(t, rows, tc.cars)
+			ids, err := faulty.Inject(tc.fault, 38)
+			if err != nil {
+				t.Fatal(err)
+			}
+			again, err := repeat.Inject(tc.fault, 38)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(ids) != tc.want || !slices.Equal(ids, again) {
+				t.Fatalf("chose %v then %v, want %d cars", ids, again, tc.want)
+			}
+			frozenAt := map[string]RobotaxiReading{}
+			for sec := range 240 {
+				h, got := healthy.Step(), faulty.Step()
+				if !slices.Equal(got, repeat.Step()) {
+					t.Fatalf("same seed differs at %ds", sec)
+				}
+				for i, want := range h {
+					if sec == FreezeStart {
+						frozenAt[want.ID] = want
+					}
+					if slices.Contains(ids, want.ID) {
+						switch {
+						case tc.fault == FaultBattery:
+							if math.Abs((80-got[i].BatteryPct)-2*(80-want.BatteryPct)) > 1e-8 {
+								t.Fatalf("%s at %ds: battery %v, healthy %v", want.ID, sec, got[i].BatteryPct, want.BatteryPct)
+							}
+							want.BatteryPct = got[i].BatteryPct
+						case sec >= FreezeStart && sec < FreezeEnd:
+							if want.SpeedKph == 0 || sec > FreezeStart && want.Lat == frozenAt[want.ID].Lat {
+								t.Fatalf("%s is not really moving at %ds", want.ID, sec)
+							}
+							want.Lat, want.Lon = frozenAt[want.ID].Lat, frozenAt[want.ID].Lon
+						}
+					}
+					// Everything else, including recovery at FreezeEnd, matches the healthy run.
+					if got[i] != want {
+						t.Fatalf("at %ds got %+v, want %+v", sec, got[i], want)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestRobotaxiInjectRejects(t *testing.T) {
+	f := testFleet(t, testRide, 1)
+	for _, fault := range []Fault{NoFault, "brakes"} {
+		if _, err := f.Inject(fault, 38); err == nil {
+			t.Errorf("accepted fault %q", fault)
+		}
+	}
+	f.Step()
+	if _, err := f.Inject(FaultGPS, 38); err == nil {
+		t.Error("accepted a fault after the replay started")
 	}
 }
 
